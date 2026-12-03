@@ -12,7 +12,7 @@ date_default_timezone_set($config['timezone']);
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, Authorization');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
     http_response_code(204);
@@ -49,8 +49,10 @@ set_exception_handler(function (Throwable $e): void {
     if ($e instanceof PDOException && ($e->errorInfo[1] ?? null) === 1062) {
         responderError('Ya existe un registro con ese dato (por ejemplo, el código de barras).', 409);
     }
+    // El detalle técnico queda solo en el log de Apache (C:\xampp\apache\logs\error.log);
+    // no se envía al celular porque podría revelar rutas, tablas o datos internos.
     error_log('[VendeYa] ' . $e);
-    responderError('Error interno del servidor: ' . $e->getMessage(), 500);
+    responderError('Ocurrió un error interno en el servidor. Intenta nuevamente.', 500);
 });
 
 function db(): PDO
@@ -160,6 +162,11 @@ function normalizarProducto(array $p): array
     $p['precio_venta'] = (float) $p['precio_venta'];
     $p['stock'] = (int) $p['stock'];
     $p['activo'] = (bool) $p['activo'];
+    $p['proveedor_id'] = isset($p['proveedor_id']) ? (int) $p['proveedor_id'] : null;
+    $p['fecha_vencimiento'] = $p['fecha_vencimiento'] ?? null;
+    $p['dias_para_vencer'] = $p['fecha_vencimiento']
+        ? (int) (new DateTimeImmutable('today'))->diff(new DateTimeImmutable($p['fecha_vencimiento']))->format('%r%a')
+        : null;
     $p['imagen_url'] = null;
     if (!empty($p['imagen'])) {
         $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
@@ -168,4 +175,70 @@ function normalizarProducto(array $p): array
         $p['imagen_url'] = ($https ? 'https' : 'http') . "://$host$base/uploads/" . rawurlencode((string) $p['imagen']);
     }
     return $p;
+}
+
+// =====================================================================
+//  Autenticación y roles
+// =====================================================================
+
+/** Duración de una sesión iniciada desde la app. */
+const HORAS_SESION = 12;
+
+/** Lee "Authorization: Bearer <token>" (Apache con mod_php a veces lo mueve a REDIRECT_HTTP_AUTHORIZATION). */
+function tokenDeLaPeticion(): ?string
+{
+    $cabecera = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if ($cabecera === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $nombre => $valor) {
+            if (strcasecmp($nombre, 'Authorization') === 0) {
+                $cabecera = $valor;
+            }
+        }
+    }
+    return preg_match('/^Bearer\s+([A-Za-z0-9]{64})$/', trim((string) $cabecera), $m) ? $m[1] : null;
+}
+
+function normalizarUsuario(array $u): array
+{
+    return [
+        'id'            => (int) $u['id'],
+        'nombre'        => $u['nombre'],
+        'usuario'       => $u['usuario'],
+        'rol'           => $u['rol'],
+        'activo'        => (bool) $u['activo'],
+        'ultimo_acceso' => $u['ultimo_acceso'] ?? null,
+    ];
+}
+
+/**
+ * Devuelve el usuario dueño del token. Si se pasan roles, exige que tenga uno de ellos.
+ * 401 = no inició sesión o la sesión venció (la app vuelve al login).
+ * 403 = inició sesión, pero su rol no tiene permiso.
+ */
+function requerirUsuario(array $roles = []): array
+{
+    static $usuario = null;
+    if ($usuario === null) {
+        $token = tokenDeLaPeticion();
+        if ($token === null) {
+            throw new ApiError('Inicia sesión para continuar.', 401);
+        }
+        $st = db()->prepare('SELECT u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+            WHERE s.token_hash = ? AND s.expira_en > NOW() AND u.activo = 1');
+        $st->execute([hash('sha256', $token)]);
+        $fila = $st->fetch();
+        if (!$fila) {
+            throw new ApiError('Tu sesión venció. Vuelve a iniciar sesión.', 401);
+        }
+        $usuario = normalizarUsuario($fila);
+    }
+    if ($roles && !in_array($usuario['rol'], $roles, true)) {
+        throw new ApiError('Tu usuario (' . $usuario['rol'] . ') no tiene permiso para esta acción. Pide ayuda al administrador.', 403);
+    }
+    return $usuario;
+}
+
+function requerirAdmin(): array
+{
+    return requerirUsuario(['ADMIN']);
 }

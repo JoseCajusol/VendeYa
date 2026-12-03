@@ -2,6 +2,8 @@
 require __DIR__ . '/_bootstrap.php';
 require __DIR__ . '/../services/FactilizaConsultaService.php';
 
+requerirUsuario();
+
 function normalizarComprobante(array $c): array
 {
     $c['id'] = (int) $c['id'];

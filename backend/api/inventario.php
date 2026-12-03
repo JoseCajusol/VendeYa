@@ -5,11 +5,16 @@
  *   GET ?alertas=1              Productos con stock bajo (stock <= umbral)
  *   GET ?movimientos=1          Kardex (filtros: producto_id, desde, hasta)
  *   POST                        Registrar movimiento manual:
- *        { producto_id, tipo: ENTRADA|SALIDA|AJUSTE, cantidad, motivo?, precio_compra? }
+ *        { producto_id, tipo: ENTRADA|SALIDA|AJUSTE, cantidad, motivo?, precio_compra?,
+ *          proveedor_id?, fecha_vencimiento? }
  *        - ENTRADA / SALIDA: "cantidad" son las unidades que entran o salen
  *        - AJUSTE: "cantidad" es el stock real contado (queda exactamente ese valor)
+ *        - ENTRADA la puede registrar el CAJERO (recibe la mercadería); SALIDA y AJUSTE solo el ADMIN.
+ *        - En una ENTRADA se puede indicar el proveedor y la nueva fecha de vencimiento del lote.
  */
 require __DIR__ . '/_bootstrap.php';
+
+$usuario = requerirUsuario();
 
 switch (metodo()) {
     case 'GET':
@@ -41,10 +46,13 @@ switch (metodo()) {
                 $where[] = 'm.fecha <= ?';
                 $params[] = $_GET['hasta'] . ' 23:59:59';
             }
-            $st = db()->prepare('SELECT m.*, p.nombre AS producto, v.codigo AS venta_codigo
+            $st = db()->prepare('SELECT m.*, p.nombre AS producto, v.codigo AS venta_codigo,
+                    u.nombre AS usuario, pr.nombre AS proveedor
                 FROM movimientos_inventario m
                 JOIN productos p ON p.id = m.producto_id
                 LEFT JOIN ventas v ON v.id = m.venta_id
+                LEFT JOIN usuarios u ON u.id = m.usuario_id
+                LEFT JOIN proveedores pr ON pr.id = m.proveedor_id
                 WHERE ' . implode(' AND ', $where) . ' ORDER BY m.fecha DESC, m.id DESC LIMIT 300');
             $st->execute($params);
             $filas = array_map(function (array $m): array {
@@ -88,8 +96,27 @@ switch (metodo()) {
         if ($tipo !== 'AJUSTE' && $cantidad === 0) {
             throw new ApiError('La cantidad debe ser mayor que cero.');
         }
+        if ($tipo !== 'ENTRADA') {
+            requerirAdmin();
+        }
         $motivo = texto($d, 'motivo', false, 255);
-        $precioCompra = numero($d, 'precio_compra');
+        // El precio de compra es un dato de costos: solo el administrador puede cambiarlo
+        $precioCompra = $usuario['rol'] === 'ADMIN' ? numero($d, 'precio_compra') : null;
+        $proveedorId = $tipo === 'ENTRADA' ? entero($d, 'proveedor_id', false, 1) : null;
+        if ($proveedorId !== null) {
+            $sp = db()->prepare('SELECT 1 FROM proveedores WHERE id = ? AND activo = 1');
+            $sp->execute([$proveedorId]);
+            if (!$sp->fetchColumn()) {
+                throw new ApiError('El proveedor seleccionado no existe.');
+            }
+        }
+        $vence = $tipo === 'ENTRADA' ? texto($d, 'fecha_vencimiento', false, 10) : null;
+        if ($vence !== null) {
+            $f = DateTimeImmutable::createFromFormat('!Y-m-d', $vence);
+            if (!$f || $f->format('Y-m-d') !== $vence) {
+                throw new ApiError('La fecha de vencimiento no es válida.');
+            }
+        }
 
         $pdo = db();
         $pdo->beginTransaction();
@@ -115,10 +142,16 @@ switch (metodo()) {
         if ($tipo === 'ENTRADA' && $precioCompra !== null) {
             $pdo->prepare('UPDATE productos SET precio_compra = ? WHERE id = ?')->execute([$precioCompra, $productoId]);
         }
+        if ($proveedorId !== null) {
+            $pdo->prepare('UPDATE productos SET proveedor_id = ? WHERE id = ?')->execute([$proveedorId, $productoId]);
+        }
+        if ($vence !== null) {
+            $pdo->prepare('UPDATE productos SET fecha_vencimiento = ? WHERE id = ?')->execute([$vence, $productoId]);
+        }
         $pdo->prepare('INSERT INTO movimientos_inventario
-            (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, motivo, fecha)
-            VALUES (?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$productoId, $tipo, $nuevo - $anterior, $anterior, $nuevo, $motivo, ahora()]);
+            (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, usuario_id, proveedor_id, motivo, fecha)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$productoId, $tipo, $nuevo - $anterior, $anterior, $nuevo, $usuario['id'], $proveedorId, $motivo, ahora()]);
         $pdo->commit();
 
         $st = db()->prepare('SELECT p.*, c.nombre AS categoria FROM productos p

@@ -1,17 +1,35 @@
 <?php
 /**
  * /api/productos.php
- *   GET                      Lista (filtros: q, categoria_id, stock_bajo=1)
- *   GET    ?id=5             Un producto
- *   GET    ?codigo=775...    Buscar por código de barras (para el escáner)
- *   POST                     Crear producto (con stock inicial)
- *   PUT    ?id=5             Editar datos del producto (el stock se cambia en inventario.php)
- *   DELETE ?id=5             Eliminar producto
+ *   GET                      Lista (filtros: q, categoria_id, stock_bajo=1, por_vencer=1)   [ADMIN, CAJERO]
+ *   GET    ?id=5             Un producto                                                    [ADMIN, CAJERO]
+ *   GET    ?codigo=775...    Buscar por código de barras (para el escáner)                  [ADMIN, CAJERO]
+ *   POST                     Crear producto (con stock inicial)                             [ADMIN]
+ *   PUT    ?id=5             Editar datos del producto (el stock se cambia en inventario.php) [ADMIN]
+ *   DELETE ?id=5             Eliminar producto                                              [ADMIN]
  */
 require __DIR__ . '/_bootstrap.php';
 
-const SELECT_PRODUCTO = 'SELECT p.*, c.nombre AS categoria
-    FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id';
+$usuario = metodo() === 'GET' ? requerirUsuario() : requerirAdmin();
+
+const SELECT_PRODUCTO = 'SELECT p.*, c.nombre AS categoria, pr.nombre AS proveedor
+    FROM productos p
+    LEFT JOIN categorias c ON c.id = p.categoria_id
+    LEFT JOIN proveedores pr ON pr.id = p.proveedor_id';
+
+/** Acepta "AAAA-MM-DD" válida o vacío. */
+function fechaVencimiento(array $d): ?string
+{
+    $v = texto($d, 'fecha_vencimiento', false, 10);
+    if ($v === null) {
+        return null;
+    }
+    $f = DateTimeImmutable::createFromFormat('!Y-m-d', $v);
+    if (!$f || $f->format('Y-m-d') !== $v) {
+        throw new ApiError('La fecha de vencimiento no es válida.');
+    }
+    return $v;
+}
 
 function obtenerProducto(int $id): array
 {
@@ -35,7 +53,17 @@ function datosProducto(array $d): array
             throw new ApiError('La categoría seleccionada no existe.');
         }
     }
+    $proveedor = entero($d, 'proveedor_id', false, 1);
+    if ($proveedor !== null) {
+        $st = db()->prepare('SELECT 1 FROM proveedores WHERE id = ? AND activo = 1');
+        $st->execute([$proveedor]);
+        if (!$st->fetchColumn()) {
+            throw new ApiError('El proveedor seleccionado no existe.');
+        }
+    }
     return [
+        'proveedor_id'      => $proveedor,
+        'fecha_vencimiento' => fechaVencimiento($d),
         'codigo_barras' => $codigo,
         'nombre'        => texto($d, 'nombre', true, 150),
         'descripcion'   => texto($d, 'descripcion', false, 255),
@@ -78,6 +106,10 @@ switch (metodo()) {
             $where[] = 'p.stock <= ?';
             $params[] = umbralStock();
         }
+        if (!empty($_GET['por_vencer'])) {
+            $where[] = 'p.fecha_vencimiento IS NOT NULL AND p.fecha_vencimiento <= CURDATE() + INTERVAL
+                (SELECT dias_aviso_vencimiento FROM configuracion WHERE id = 1) DAY';
+        }
         $st = db()->prepare(SELECT_PRODUCTO . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY p.nombre');
         $st->execute($params);
         responder(array_map('normalizarProducto', $st->fetchAll()));
@@ -89,15 +121,16 @@ switch (metodo()) {
         $pdo = db();
         $pdo->beginTransaction();
         $st = $pdo->prepare('INSERT INTO productos
-            (codigo_barras, nombre, descripcion, categoria_id, precio_compra, precio_venta, unidad, stock)
-            VALUES (:codigo_barras, :nombre, :descripcion, :categoria_id, :precio_compra, :precio_venta, :unidad, :stock)');
+            (codigo_barras, nombre, descripcion, categoria_id, proveedor_id, precio_compra, precio_venta, unidad, fecha_vencimiento, stock)
+            VALUES (:codigo_barras, :nombre, :descripcion, :categoria_id, :proveedor_id, :precio_compra, :precio_venta, :unidad,
+                :fecha_vencimiento, :stock)');
         $st->execute($datos + ['stock' => $stock]);
         $nuevoId = (int) $pdo->lastInsertId();
         if ($stock > 0) {
             $pdo->prepare("INSERT INTO movimientos_inventario
-                (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, motivo, fecha)
-                VALUES (?, 'ENTRADA', ?, 0, ?, 'Stock inicial', ?)")
-                ->execute([$nuevoId, $stock, $stock, ahora()]);
+                (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, usuario_id, proveedor_id, motivo, fecha)
+                VALUES (?, 'ENTRADA', ?, 0, ?, ?, ?, 'Stock inicial', ?)")
+                ->execute([$nuevoId, $stock, $stock, $usuario['id'], $datos['proveedor_id'], ahora()]);
         }
         $pdo->commit();
         responder(obtenerProducto($nuevoId), 201);
@@ -110,8 +143,8 @@ switch (metodo()) {
         $datos = datosProducto(cuerpo());
         $st = db()->prepare('UPDATE productos SET
             codigo_barras = :codigo_barras, nombre = :nombre, descripcion = :descripcion,
-            categoria_id = :categoria_id, precio_compra = :precio_compra,
-            precio_venta = :precio_venta, unidad = :unidad
+            categoria_id = :categoria_id, proveedor_id = :proveedor_id, precio_compra = :precio_compra,
+            precio_venta = :precio_venta, unidad = :unidad, fecha_vencimiento = :fecha_vencimiento
             WHERE id = :id');
         $st->execute($datos + ['id' => $id]);
         responder(obtenerProducto($id));

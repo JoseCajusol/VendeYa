@@ -8,6 +8,13 @@
  */
 require __DIR__ . '/_bootstrap.php';
 
+// El cajero necesita leerla (QR de Yape, umbral de stock); solo el ADMIN la modifica
+if (metodo() === 'GET') {
+    requerirUsuario();
+} else {
+    requerirAdmin();
+}
+
 const CARPETA_UPLOADS = __DIR__ . '/../uploads/';
 
 function urlUploads(): string
@@ -27,6 +34,7 @@ function obtenerConfig(): array
     }
     $c['id'] = (int) $c['id'];
     $c['umbral_stock'] = (int) $c['umbral_stock'];
+    $c['dias_aviso_vencimiento'] = (int) ($c['dias_aviso_vencimiento'] ?? 7);
     $c['yape_qr_url'] = $c['yape_qr'] ? urlUploads() . rawurlencode($c['yape_qr']) : null;
     return $c;
 }
@@ -50,8 +58,12 @@ switch (metodo()) {
             throw new ApiError('El RUC debe tener 11 dígitos.');
         }
         $umbral = entero($d, 'umbral_stock', false, 0) ?? 5;
+        $diasAviso = entero($d, 'dias_aviso_vencimiento', false, 1) ?? 7;
+        if ($diasAviso > 90) {
+            throw new ApiError('El aviso de vencimiento puede ser de 1 a 90 días.');
+        }
         db()->prepare('UPDATE configuracion SET nombre_negocio = ?, ruc = ?, direccion = ?, telefono = ?,
-                yape_numero = ?, yape_titular = ?, umbral_stock = ? WHERE id = 1')
+                yape_numero = ?, yape_titular = ?, plin_numero = ?, umbral_stock = ?, dias_aviso_vencimiento = ? WHERE id = 1')
             ->execute([
                 texto($d, 'nombre_negocio', true, 120),
                 $ruc,
@@ -59,7 +71,9 @@ switch (metodo()) {
                 texto($d, 'telefono', false, 20),
                 texto($d, 'yape_numero', false, 15),
                 texto($d, 'yape_titular', false, 120),
+                texto($d, 'plin_numero', false, 15),
                 $umbral,
+                $diasAviso,
             ]);
         responder(obtenerConfig());
 

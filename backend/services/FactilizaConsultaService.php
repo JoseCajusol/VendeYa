@@ -21,7 +21,13 @@ final class FactilizaConsultaService
 
     private function cargarArchivoConfiguracion(): void
     {
-        $ruta = (string) (getenv('FACTILIZA_ENV_FILE') ?: __DIR__ . '/../config/factiliza.example.env');
+        // El token real va en config/factiliza.env (ignorado por git). Se mantiene el nombre anterior por compatibilidad.
+        $ruta = (string) getenv('FACTILIZA_ENV_FILE');
+        if ($ruta === '') {
+            $ruta = is_readable(__DIR__ . '/../config/factiliza.env')
+                ? __DIR__ . '/../config/factiliza.env'
+                : __DIR__ . '/../config/factiliza.example.env';
+        }
         if (!is_readable($ruta)) return;
         foreach (file($ruta, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $linea) {
             $linea = trim($linea);

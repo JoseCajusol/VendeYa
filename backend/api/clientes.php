@@ -1,5 +1,13 @@
 <?php
+/**
+ * /api/clientes.php                                                    [ADMIN, CAJERO]
+ *   GET                                     Últimos clientes
+ *   GET  ?tipo_documento=DNI&numero_documento=...   Buscar uno
+ *   POST                                    Crear o actualizar (datos de Factiliza o escritos a mano)
+ */
 require __DIR__ . '/_bootstrap.php';
+
+requerirUsuario();
 
 function normalizarCliente(array $c): array { $c['id'] = (int) $c['id']; return $c; }
 

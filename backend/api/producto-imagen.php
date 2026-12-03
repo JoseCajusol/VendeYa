@@ -2,6 +2,8 @@
 /** Gestiona la imagen de referencia de un producto. */
 require __DIR__ . '/_bootstrap.php';
 
+requerirAdmin();
+
 const CARPETA_UPLOADS_PRODUCTOS = __DIR__ . '/../uploads/';
 
 function productoConImagen(int $id): array

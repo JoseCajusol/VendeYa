@@ -2,6 +2,8 @@
 require __DIR__ . '/_bootstrap.php';
 require __DIR__ . '/../services/FactilizaConsultaService.php';
 
+requerirUsuario();
+
 if (metodo() !== 'GET') responderError('Método no permitido.', 405);
 $tipo = strtoupper(trim((string) ($_GET['tipo'] ?? '')));
 $numero = trim((string) ($_GET['numero'] ?? ''));

@@ -8,6 +8,13 @@
  */
 require __DIR__ . '/_bootstrap.php';
 
+// Todos pueden ver las categorías; solo el ADMIN las crea, renombra o elimina
+if (metodo() === 'GET') {
+    requerirUsuario();
+} else {
+    requerirAdmin();
+}
+
 $id = isset($_GET['id']) ? (int) $_GET['id'] : null;
 
 switch (metodo()) {

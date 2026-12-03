@@ -18,6 +18,8 @@ const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 if (metodo() !== 'GET') {
     responderError('Método no permitido.', 405);
 }
+// Los reportes muestran costos y ganancias del negocio: solo el ADMIN
+requerirAdmin();
 
 $tipo = $_GET['tipo'] ?? 'ventas';
 $periodo = $_GET['periodo'] ?? 'diario';
@@ -69,7 +71,9 @@ function consulta(string $sql, array $params): array
 if ($tipo === 'ventas') {
     $r = consulta("SELECT COUNT(*) AS ventas, COALESCE(SUM(total), 0) AS total
         FROM ventas WHERE estado = 'COMPLETADA' AND fecha BETWEEN ? AND ?", [$ini, $fin])[0];
+    // Ganancia real: se usa el precio de compra guardado en cada línea al momento de vender
     $g = consulta("SELECT COALESCE(SUM(d.cantidad), 0) AS unidades,
+            COALESCE(SUM(d.precio_compra * d.cantidad), 0) AS costo,
             COALESCE(SUM((d.precio_unitario - d.precio_compra) * d.cantidad), 0) AS ganancia
         FROM venta_detalle d JOIN ventas v ON v.id = d.venta_id
         WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ? AND ?", [$ini, $fin])[0];
@@ -80,7 +84,12 @@ if ($tipo === 'ventas') {
     $total = round((float) $r['total'], 2);
 
     $porMetodo = [];
-    foreach (['EFECTIVO', 'YAPE'] as $m) {
+    $porCobrar = (float) consulta("SELECT COALESCE(SUM(saldo_pendiente), 0) AS s FROM ventas
+        WHERE estado = 'COMPLETADA' AND metodo_pago = 'FIADO' AND fecha BETWEEN ? AND ?", [$ini, $fin])[0]['s'];
+    $abonos = (float) consulta("SELECT COALESCE(SUM(p.monto), 0) AS s FROM pagos_fiado p JOIN ventas v ON v.id = p.venta_id
+        WHERE v.estado = 'COMPLETADA' AND p.fecha BETWEEN ? AND ?", [$ini, $fin])[0]['s'];
+
+    foreach (['EFECTIVO', 'YAPE', 'PLIN', 'TARJETA', 'FIADO'] as $m) {
         $porMetodo[$m] = ['metodo' => $m, 'ventas' => 0, 'total' => 0.0];
     }
     foreach (consulta("SELECT metodo_pago, COUNT(*) AS ventas, SUM(total) AS total FROM ventas
@@ -97,8 +106,10 @@ if ($tipo === 'ventas') {
         'nombre'      => $t['nombre'],
         'cantidad'    => (int) $t['cantidad'],
         'total'       => round((float) $t['total'], 2),
+        'ganancia'    => round((float) $t['ganancia'], 2),
     ], consulta("SELECT d.producto_id, MAX(d.nombre_producto) AS nombre,
-            SUM(d.cantidad) AS cantidad, SUM(d.subtotal) AS total
+            SUM(d.cantidad) AS cantidad, SUM(d.subtotal) AS total,
+            SUM((d.precio_unitario - d.precio_compra) * d.cantidad) AS ganancia
         FROM venta_detalle d JOIN ventas v ON v.id = d.venta_id
         WHERE v.estado = 'COMPLETADA' AND v.fecha BETWEEN ? AND ?
         GROUP BY d.producto_id ORDER BY cantidad DESC, total DESC LIMIT 10", [$ini, $fin]));
@@ -131,7 +142,11 @@ if ($tipo === 'ventas') {
             'total'           => $total,
             'ticket_promedio' => $numVentas > 0 ? round($total / $numVentas, 2) : 0.0,
             'unidades'        => (int) $g['unidades'],
+            'costo'           => round((float) $g['costo'], 2),
             'ganancia'        => round((float) $g['ganancia'], 2),
+            'margen'          => $total > 0 ? round((float) $g['ganancia'] / $total * 100, 1) : 0.0,
+            'por_cobrar'      => round($porCobrar, 2),
+            'abonos_cobrados' => round($abonos, 2),
             'anuladas'        => (int) $anuladas,
         ],
         'por_metodo'    => array_values($porMetodo),
