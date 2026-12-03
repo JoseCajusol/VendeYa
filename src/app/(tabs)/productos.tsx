@@ -1,11 +1,11 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Buscador, Chip, ErrorConexion, EstadoVacio, InsigniaStock } from '@/components/ui';
+import { Buscador, Chip, ErrorConexion, EstadoVacio, InsigniaStock, BotonFlotante } from '@/components/ui';
 import { colors, radius, spacing } from '@/constants/theme';
 import { useAppStore, useUmbral } from '@/store/useAppStore';
+import { useEsAdmin } from '@/store/useSesion';
 import { moneda } from '@/utils/format';
 
 export default function ProductosScreen() {
@@ -15,6 +15,12 @@ export default function ProductosScreen() {
   const errorConexion = useAppStore((s) => s.errorConexion);
   const refrescarTodo = useAppStore((s) => s.refrescarTodo);
   const umbral = useUmbral();
+  const esAdmin = useEsAdmin();
+  // El cajero no edita el catálogo: al tocar un producto va a registrar una entrada de mercadería
+  const abrir = (id: number) =>
+    esAdmin
+      ? router.push({ pathname: '/producto/[id]', params: { id: String(id) } })
+      : router.push({ pathname: '/movimiento/[id]', params: { id: String(id) } });
   const [busqueda, setBusqueda] = useState('');
   const [categoria, setCategoria] = useState<number | null>(null);
 
@@ -46,7 +52,7 @@ export default function ProductosScreen() {
         contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: 96, gap: spacing.sm }}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={refrescarTodo} colors={[colors.primary]} />}
         renderItem={({ item: p }) => (
-          <Pressable style={styles.item} onPress={() => router.push({ pathname: '/producto/[id]', params: { id: String(p.id) } })}>
+          <Pressable style={styles.item} onPress={() => abrir(p.id)}>
             {p.imagen_url ? <Image source={{ uri: p.imagen_url }} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.avatarTexto}>{p.nombre.charAt(0).toUpperCase()}</Text></View>}
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={styles.nombre} numberOfLines={1}>
@@ -65,15 +71,15 @@ export default function ProductosScreen() {
             <EstadoVacio
               icono="pricetags-outline"
               titulo={productos.length === 0 ? 'Aún no tienes productos' : 'Sin resultados'}
-              mensaje={productos.length === 0 ? 'Toca el botón + para registrar tu primer producto.' : 'Prueba con otra búsqueda o categoría.'}
+              mensaje={productos.length === 0 ? (esAdmin ? 'Toca el botón + para registrar tu primer producto.' : 'El administrador aún no registró productos.') : 'Prueba con otra búsqueda o categoría.'}
             />
           ) : undefined
         }
       />
 
-      <Pressable style={styles.fab} onPress={() => router.push({ pathname: '/producto/[id]', params: { id: 'nuevo' } })}>
-        <Ionicons name="add" size={30} color="#fff" />
-      </Pressable>
+      {esAdmin && (
+        <BotonFlotante icono="add" texto="Nuevo producto" onPress={() => router.push({ pathname: '/producto/[id]', params: { id: 'nuevo' } })} />
+      )}
     </View>
   );
 }
@@ -94,16 +100,4 @@ const styles = StyleSheet.create({
   nombre: { fontSize: 15, fontWeight: '700', color: colors.text },
   detalle: { fontSize: 12, color: colors.textMuted },
   precio: { fontSize: 16, fontWeight: '800', color: colors.primary },
-  fab: {
-    position: 'absolute',
-    right: spacing.lg,
-    bottom: spacing.lg,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-  },
 });

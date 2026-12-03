@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Chip, ErrorConexion, EstadoVacio, Insignia } from '@/components/ui';
+import { infoMetodo, METODOS } from '@/constants/pagos';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
 import type { MetodoPago, Venta } from '@/types';
@@ -55,8 +56,15 @@ export default function VentasScreen() {
           <Chip texto="Este mes" activo={rango === 'mes'} onPress={() => setRango('mes')} />
           <Chip texto="Todas" activo={rango === 'todo'} onPress={() => setRango('todo')} />
           <View style={{ width: 1, backgroundColor: colors.border }} />
-          <Chip texto="Efectivo" icono="cash-outline" activo={metodo === 'EFECTIVO'} onPress={() => setMetodo(metodo === 'EFECTIVO' ? null : 'EFECTIVO')} />
-          <Chip texto="Yape" icono="qr-code-outline" activo={metodo === 'YAPE'} onPress={() => setMetodo(metodo === 'YAPE' ? null : 'YAPE')} />
+          {METODOS.map((m) => (
+            <Chip
+              key={m.metodo}
+              texto={m.titulo}
+              icono={m.icono}
+              activo={metodo === m.metodo}
+              onPress={() => setMetodo(metodo === m.metodo ? null : m.metodo)}
+            />
+          ))}
         </ScrollView>
         <View style={styles.resumen}>
           <View>
@@ -75,22 +83,31 @@ export default function VentasScreen() {
         contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm }}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} colors={[colors.primary]} />}
         renderItem={({ item: v }) => {
-          const yape = v.metodo_pago === 'YAPE';
+          const m = infoMetodo(v.metodo_pago);
           const anulada = v.estado === 'ANULADA';
           return (
             <Pressable style={[styles.item, anulada && { opacity: 0.6 }]} onPress={() => router.push({ pathname: '/venta/[id]', params: { id: String(v.id) } })}>
-              <View style={[styles.icono, { backgroundColor: yape ? colors.yapeSoft : colors.successSoft }]}>
-                <Ionicons name={yape ? 'qr-code-outline' : 'cash-outline'} size={20} color={yape ? colors.yape : colors.efectivo} />
+              <View style={[styles.icono, { backgroundColor: m.fondo }]}>
+                <Ionicons name={m.icono} size={20} color={m.color} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.codigo}>{v.codigo}</Text>
-                <Text style={styles.detalle}>
-                  {rango === 'hoy' ? hora(v.fecha) : `${fechaCorta(v.fecha)} ${hora(v.fecha)}`} · {v.items_count} uds. · {yape ? 'Yape' : 'Efectivo'}
+                <Text style={styles.detalle} numberOfLines={1}>
+                  {rango === 'hoy' ? hora(v.fecha) : `${fechaCorta(v.fecha)} ${hora(v.fecha)}`} · {v.items_count} uds. · {m.titulo}
+                  {v.vendedor ? ` · ${v.vendedor}` : ''}
                 </Text>
+                {v.cliente ? (
+                  <Text style={styles.detalle} numberOfLines={1}>
+                    {v.cliente}
+                  </Text>
+                ) : null}
               </View>
               <View style={{ alignItems: 'flex-end', gap: 4 }}>
                 <Text style={[styles.total, anulada && { textDecorationLine: 'line-through' }]}>{moneda(v.total)}</Text>
                 {anulada && <Insignia texto="Anulada" color={colors.danger} fondo={colors.dangerSoft} />}
+                {!anulada && v.saldo_pendiente > 0 && (
+                  <Insignia texto={`Debe ${moneda(v.saldo_pendiente)}`} color={colors.warning} fondo={colors.warningSoft} />
+                )}
               </View>
             </Pressable>
           );

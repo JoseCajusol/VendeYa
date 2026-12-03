@@ -1,4 +1,4 @@
-import type { Periodo } from '@/types';
+import type { Cliente, Periodo } from '@/types';
 
 export function moneda(valor: number, simbolo = 'S/') {
   return `${simbolo} ${valor.toFixed(2)}`;
@@ -62,3 +62,50 @@ export function aNumero(texto: string) {
   const limpio = texto.replace(',', '.').trim();
   return limpio === '' ? NaN : Number(limpio);
 }
+
+/** Nombre visible del cliente: razón social (RUC) o nombres y apellidos (DNI). */
+export function nombreCliente(c: Pick<Cliente, 'razon_social' | 'nombres' | 'apellido_paterno' | 'apellido_materno' | 'numero_documento'>) {
+  return c.razon_social || [c.nombres, c.apellido_paterno, c.apellido_materno].filter(Boolean).join(' ') || c.numero_documento;
+}
+
+/** "AAAA-MM-DD" -> "DD/MM/AAAA" para mostrar en un campo de texto. */
+export function isoADmy(iso: string | null) {
+  if (!iso) return '';
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+}
+
+/**
+ * "DD/MM/AAAA" -> "AAAA-MM-DD". Devuelve null si está vacío y undefined si la fecha no existe
+ * (por ejemplo 31/02/2027), para poder mostrar el error en el formulario.
+ */
+export function dmyAIso(texto: string): string | null | undefined {
+  const t = texto.trim();
+  if (!t) return null;
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+  if (!m) return undefined;
+  const [d, mes, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const f = new Date(y, mes - 1, d);
+  if (f.getFullYear() !== y || f.getMonth() !== mes - 1 || f.getDate() !== d) return undefined;
+  return fechaISO(f);
+}
+
+/** Inserta las barras mientras se escribe: "1503" -> "15/03". */
+export function mascaraFecha(texto: string) {
+  const n = texto.replace(/\D/g, '').slice(0, 8);
+  if (n.length <= 2) return n;
+  if (n.length <= 4) return `${n.slice(0, 2)}/${n.slice(2)}`;
+  return `${n.slice(0, 2)}/${n.slice(2, 4)}/${n.slice(4)}`;
+}
+
+/** Nombre de la unidad según la cantidad: 1 → "unidad", 24 → "unidades"; "kg" no cambia. */
+export function nombreUnidad(n: number, unidad = 'unidad') {
+  if (n === 1 || ['kg', 'g', 'l', 'ml'].includes(unidad.toLowerCase())) return unidad;
+  return /[aeiou]$/i.test(unidad) ? `${unidad}s` : `${unidad}es`;
+}
+
+/** "1 unidad", "24 unidades", "3 kg" */
+export const cantidadConUnidad = (n: number, unidad?: string) => `${n} ${nombreUnidad(n, unidad)}`;
+
+/** "1 venta", "3 ventas" */
+export const plural = (n: number, singular: string, pluralTexto = `${singular}s`) => `${n} ${n === 1 ? singular : pluralTexto}`;

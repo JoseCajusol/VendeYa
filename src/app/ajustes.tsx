@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import Constants from 'expo-constants';
 import { useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -7,6 +8,7 @@ import { Boton, Campo, Tarjeta } from '@/components/ui';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError, urlPorDefecto } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
+import { useEsAdmin } from '@/store/useSesion';
 import type { Configuracion } from '@/types';
 
 function formDesde(config: Configuracion | null) {
@@ -17,7 +19,9 @@ function formDesde(config: Configuracion | null) {
     telefono: config?.telefono ?? '',
     yape_numero: config?.yape_numero ?? '',
     yape_titular: config?.yape_titular ?? '',
+    plin_numero: config?.plin_numero ?? '',
     umbral_stock: String(config?.umbral_stock ?? 5),
+    dias_aviso_vencimiento: String(config?.dias_aviso_vencimiento ?? 7),
   };
 }
 
@@ -27,6 +31,7 @@ export default function AjustesScreen() {
   const errorConexion = useAppStore((s) => s.errorConexion);
   const cambiarApiUrl = useAppStore((s) => s.cambiarApiUrl);
   const setConfig = useAppStore((s) => s.setConfig);
+  const esAdmin = useEsAdmin();
 
   const [url, setUrl] = useState(apiUrl);
   const [probando, setProbando] = useState(false);
@@ -56,6 +61,9 @@ export default function AjustesScreen() {
     if (!form.nombre_negocio.trim()) return Alert.alert('Datos', 'Escribe el nombre de tu negocio.');
     const umbral = parseInt(form.umbral_stock, 10);
     if (!Number.isInteger(umbral) || umbral < 0) return Alert.alert('Datos', 'El aviso de stock debe ser un número entero.');
+    const dias = parseInt(form.dias_aviso_vencimiento, 10);
+    if (!Number.isInteger(dias) || dias < 1 || dias > 90) return Alert.alert('Datos', 'Los días de aviso de vencimiento deben estar entre 1 y 90.');
+    if (form.plin_numero.trim() && !/^9\d{8}$/.test(form.plin_numero.trim())) return Alert.alert('Datos', 'El número de Plin debe ser un celular de 9 dígitos que empiece con 9.');
     setGuardando(true);
     try {
       setConfig(
@@ -66,7 +74,9 @@ export default function AjustesScreen() {
           telefono: form.telefono.trim() || null,
           yape_numero: form.yape_numero.trim() || null,
           yape_titular: form.yape_titular.trim() || null,
+          plin_numero: form.plin_numero.trim() || null,
           umbral_stock: umbral,
+          dias_aviso_vencimiento: dias,
         }),
       );
       Alert.alert('Guardado', 'Los datos del negocio se actualizaron.');
@@ -136,6 +146,12 @@ export default function AjustesScreen() {
           </View>
         </Tarjeta>
 
+        {!esAdmin ? (
+          <Text style={{ textAlign: 'center', color: colors.textMuted }}>
+            Los datos del negocio y los métodos de pago solo los puede cambiar un administrador.
+          </Text>
+        ) : (
+        <>
         <Tarjeta>
           <Titulo icono="storefront-outline" texto="Datos del negocio" />
           <Campo etiqueta="Nombre del negocio *" value={form.nombre_negocio} onChangeText={set('nombre_negocio')} />
@@ -148,6 +164,27 @@ export default function AjustesScreen() {
             onChangeText={set('umbral_stock')}
             keyboardType="number-pad"
             ayuda="Se mostrará una alerta para reponer el producto cuando queden estas unidades o menos."
+          />
+          <Campo
+            etiqueta="Avisar vencimientos con (días de anticipación)"
+            value={form.dias_aviso_vencimiento}
+            onChangeText={(v) => set('dias_aviso_vencimiento')(v.replace(/\D/g, ''))}
+            keyboardType="number-pad"
+            maxLength={2}
+            ayuda="El celular te enviará una notificación ese número de días antes de que venza un producto (1 a 90)."
+          />
+        </Tarjeta>
+
+        <Tarjeta estilo={{ borderColor: colors.plin }}>
+          <Titulo icono="phone-portrait-outline" texto="Pagos con Plin" color={colors.plin} />
+          <Campo
+            etiqueta="Número de Plin"
+            value={form.plin_numero}
+            onChangeText={(v) => set('plin_numero')(v.replace(/\D/g, ''))}
+            keyboardType="phone-pad"
+            maxLength={9}
+            placeholder="Opcional"
+            ayuda="Se muestra en la pantalla de cobro cuando el cliente paga con Plin."
           />
         </Tarjeta>
 
@@ -175,13 +212,15 @@ export default function AjustesScreen() {
         </Tarjeta>
 
         <Boton titulo="Guardar datos" icono="save-outline" cargando={guardando} onPress={guardar} deshabilitado={!config} />
-        <Text style={{ textAlign: 'center', color: colors.textMuted, fontSize: 12 }}>VendeYa v1.0.0</Text>
+        </>
+        )}
+        <Text style={{ textAlign: 'center', color: colors.textMuted, fontSize: 12 }}>VendeYa v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-function Titulo({ icono, texto, color = colors.primary }: { icono: 'server-outline' | 'storefront-outline' | 'qr-code-outline'; texto: string; color?: string }) {
+function Titulo({ icono, texto, color = colors.primary }: { icono: 'server-outline' | 'storefront-outline' | 'qr-code-outline' | 'phone-portrait-outline'; texto: string; color?: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md }}>
       <Ionicons name={icono} size={20} color={color} />

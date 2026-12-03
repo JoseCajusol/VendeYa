@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
 import { api, mensajeError, setBaseUrl, urlPorDefecto } from '@/services/api';
-import type { Categoria, Configuracion, ItemCarrito, Producto } from '@/types';
+import type { Categoria, Configuracion, ItemCarrito, Producto, Proveedor } from '@/types';
 
 const CLAVE_URL = 'vendeya.apiUrl';
 
@@ -18,12 +18,19 @@ interface AppState {
   /** Código leído por el escáner cuando se usa desde el formulario de producto. */
   codigoEscaneado: string | null;
 
+  proveedores: Proveedor[];
+
+  /** Lee la URL del servidor guardada. Los datos se cargan recién después de iniciar sesión. */
   inicializar: () => Promise<void>;
-  cambiarApiUrl: (url: string) => Promise<void>;
+  /** Cambia la URL del servidor; si hay sesión, recarga los datos. */
+  cambiarApiUrl: (url: string, recargar?: boolean) => Promise<void>;
   cargarConfig: () => Promise<void>;
   cargarProductos: () => Promise<void>;
   cargarCategorias: () => Promise<void>;
+  cargarProveedores: () => Promise<void>;
   refrescarTodo: () => Promise<void>;
+  /** Borra los datos en memoria al cerrar sesión (otro usuario no debe ver el carrito anterior). */
+  limpiarDatos: () => void;
   /** Llamar después de cualquier cambio en el servidor para sincronizar todas las pantallas. */
   datosCambiaron: () => Promise<void>;
   setConfig: (config: Configuracion) => void;
@@ -57,6 +64,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   errorConexion: null,
   carrito: [],
   codigoEscaneado: null,
+  proveedores: [],
 
   inicializar: async () => {
     try {
@@ -71,10 +79,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       setBaseUrl(get().apiUrl);
     }
     set({ iniciado: true });
-    await get().refrescarTodo();
   },
 
-  cambiarApiUrl: async (url) => {
+  cambiarApiUrl: async (url, recargar = true) => {
     const limpia = url.trim().replace(/\/+$/, '');
     setBaseUrl(limpia);
     set({ apiUrl: limpia });
@@ -83,8 +90,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } catch {
       // si falla el guardado, igual queda activa en esta sesión
     }
-    await get().refrescarTodo();
+    if (recargar) await get().refrescarTodo();
   },
+
+  cargarProveedores: async () => {
+    const proveedores = await api.proveedores();
+    set({ proveedores });
+  },
+
+  limpiarDatos: () =>
+    set({ config: null, productos: [], categorias: [], proveedores: [], carrito: [], errorConexion: null, codigoEscaneado: null }),
 
   cargarConfig: async () => {
     const config = await api.obtenerConfig();
@@ -104,7 +119,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   refrescarTodo: async () => {
     set({ cargando: true });
     try {
-      await Promise.all([get().cargarConfig(), get().cargarProductos(), get().cargarCategorias()]);
+      await Promise.all([get().cargarConfig(), get().cargarProductos(), get().cargarCategorias(), get().cargarProveedores()]);
       set({ errorConexion: null });
     } catch (e) {
       set({ errorConexion: mensajeError(e) });
@@ -115,7 +130,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   datosCambiaron: async () => {
     try {
-      await Promise.all([get().cargarProductos(), get().cargarCategorias()]);
+      await Promise.all([get().cargarProductos(), get().cargarCategorias(), get().cargarProveedores()]);
       set({ errorConexion: null });
     } catch (e) {
       set({ errorConexion: mensajeError(e) });

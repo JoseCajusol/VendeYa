@@ -1,6 +1,9 @@
+import { File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 
+import { infoMetodo } from '@/constants/pagos';
 import type { Configuracion, ReporteInventario, ReporteVentas, Venta } from '@/types';
 import { fechaCorta, fechaHora, moneda } from '@/utils/format';
 
@@ -38,12 +41,29 @@ function cabecera(config: Configuracion | null, titulo: string, subtitulo: strin
     <div class="muted">${esc(subtitulo)}</div>`;
 }
 
+/** Nombre de archivo legible y seguro: "Ticket V-000003" → "Ticket_V-000003.pdf" */
+const nombreArchivo = (titulo: string) => `${titulo.normalize('NFD').replace(/[^\w-]+/g, '_').replace(/_+/g, '_')}.pdf`;
+
 async function compartirHtml(html: string, titulo: string) {
-  const { uri } = await Print.printToFileAsync({ html: `<html><head><meta charset="utf-8"><style>${ESTILOS}</style></head><body>${html}</body></html>` });
+  const documento = `<html><head><meta charset="utf-8"><style>${ESTILOS}</style></head><body>${html}</body></html>`;
+  if (Platform.OS === 'web') {
+    await Print.printAsync({ html: documento });
+    return;
+  }
+  // printToFileAsync guarda el PDF en una carpeta temporal que Android no deja compartir
+  // ("Not allowed to read file under given URL", sobre todo en Expo Go). Por eso se pide en
+  // base64 y se escribe en la caché propia de la app, que sí se puede compartir.
+  const { base64 } = await Print.printToFileAsync({ html: documento, base64: true });
+  if (!base64) throw new Error('No se pudo generar el PDF.');
+  const archivo = new File(Paths.cache, nombreArchivo(titulo));
+  if (archivo.exists) archivo.delete();
+  archivo.create();
+  await archivo.write(base64, { encoding: 'base64' });
+
   if (await Sharing.isAvailableAsync()) {
-    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: titulo, UTI: 'com.adobe.pdf' });
+    await Sharing.shareAsync(archivo.uri, { mimeType: 'application/pdf', dialogTitle: titulo, UTI: 'com.adobe.pdf' });
   } else {
-    await Print.printAsync({ uri });
+    await Print.printAsync({ uri: archivo.uri });
   }
 }
 
@@ -57,7 +77,9 @@ export function compartirTicket(venta: Venta, config: Configuracion | null) {
   const pago =
     venta.metodo_pago === 'EFECTIVO'
       ? `Efectivo · Recibido ${moneda(venta.monto_recibido ?? venta.total)} · Vuelto ${moneda(venta.vuelto ?? 0)}`
-      : 'Yape';
+      : venta.metodo_pago === 'FIADO'
+        ? `Fiado${venta.cliente ? ` a ${venta.cliente}` : ''} · Saldo pendiente ${moneda(venta.saldo_pendiente ?? 0)}`
+        : `${infoMetodo(venta.metodo_pago).titulo}${venta.operacion ? ` · Operación ${venta.operacion}` : ''}`;
   const html = `
     ${cabecera(config, `Ticket de venta ${venta.codigo}`, fechaHora(venta.fecha))}
     ${venta.estado === 'ANULADA' ? '<p class="agotado">VENTA ANULADA</p>' : ''}
@@ -73,13 +95,13 @@ const NOMBRE_PERIODO = { diario: 'diario', semanal: 'semanal', mensual: 'mensual
 export function compartirReporteVentas(r: ReporteVentas, config: Configuracion | null) {
   const s = r.resumen;
   const metodos = r.por_metodo
-    .map((m) => `<tr><td>${m.metodo === 'YAPE' ? 'Yape' : 'Efectivo'}</td><td class="r">${m.ventas}</td><td class="r">${moneda(m.total)}</td></tr>`)
+    .map((m) => `<tr><td>${infoMetodo(m.metodo).titulo}</td><td class="r">${m.ventas}</td><td class="r">${moneda(m.total)}</td></tr>`)
     .join('');
   const top = r.top_productos.length
     ? r.top_productos
-        .map((t, i) => `<tr><td>${i + 1}. ${esc(t.nombre)}</td><td class="r">${t.cantidad}</td><td class="r">${moneda(t.total)}</td></tr>`)
+        .map((t, i) => `<tr><td>${i + 1}. ${esc(t.nombre)}</td><td class="r">${t.cantidad}</td><td class="r">${moneda(t.total)}</td><td class="r">${moneda(t.ganancia)}</td></tr>`)
         .join('')
-    : '<tr><td colspan="3" class="muted">Sin ventas en este periodo</td></tr>';
+    : '<tr><td colspan="4" class="muted">Sin ventas en este periodo</td></tr>';
   const detalle = r.serie
     .filter((p) => p.ventas > 0)
     .map((p) => `<tr><td>${esc(p.etiqueta)}</td><td class="r">${p.ventas}</td><td class="r">${moneda(p.total)}</td></tr>`)
@@ -91,13 +113,16 @@ export function compartirReporteVentas(r: ReporteVentas, config: Configuracion |
       <div class="kpi">N.º de ventas<b>${s.ventas}</b></div>
       <div class="kpi">Ticket promedio<b>${moneda(s.ticket_promedio)}</b></div>
       <div class="kpi">Unidades vendidas<b>${s.unidades}</b></div>
-      <div class="kpi">Ganancia estimada<b>${moneda(s.ganancia)}</b></div>
+      <div class="kpi">Ganancia (margen ${s.margen}%)<b>${moneda(s.ganancia)}</b></div>
+      <div class="kpi">Costo de lo vendido<b>${moneda(s.costo)}</b></div>
+      <div class="kpi">Fiado pendiente<b>${moneda(s.por_cobrar)}</b></div>
+      <div class="kpi">Abonos cobrados<b>${moneda(s.abonos_cobrados)}</b></div>
       <div class="kpi">Ventas anuladas<b>${s.anuladas}</b></div>
     </div>
     <h2>Por método de pago</h2>
     <table><tr><th>Método</th><th class="r">Ventas</th><th class="r">Total</th></tr>${metodos}</table>
     <h2>Productos más vendidos</h2>
-    <table><tr><th>Producto</th><th class="r">Unidades</th><th class="r">Total</th></tr>${top}</table>
+    <table><tr><th>Producto</th><th class="r">Unidades</th><th class="r">Total</th><th class="r">Ganancia</th></tr>${top}</table>
     ${detalle ? `<h2>Detalle</h2><table><tr><th>Periodo</th><th class="r">Ventas</th><th class="r">Total</th></tr>${detalle}</table>` : ''}`;
   return compartirHtml(html, 'Reporte de ventas');
 }

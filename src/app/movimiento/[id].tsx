@@ -3,12 +3,13 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Boton, Campo, Chip, EstadoVacio, InsigniaStock, Seccion, Tarjeta, type IconName } from '@/components/ui';
+import { Boton, Campo, Chip, EstadoVacio, InsigniaStock, InsigniaVencimiento, Seccion, Tarjeta, type IconName } from '@/components/ui';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
 import { useAppStore, useUmbral } from '@/store/useAppStore';
+import { useEsAdmin } from '@/store/useSesion';
 import type { Movimiento, TipoMovimiento } from '@/types';
-import { aNumero, fechaHora } from '@/utils/format';
+import { aNumero, cantidadConUnidad, dmyAIso, nombreUnidad, fechaHora, fechaISO, isoADmy, mascaraFecha } from '@/utils/format';
 
 type TipoManual = 'ENTRADA' | 'SALIDA' | 'AJUSTE';
 
@@ -37,11 +38,18 @@ export default function MovimientoScreen() {
   const productoId = Number(id);
   const producto = useAppStore((s) => s.productos.find((p) => p.id === productoId));
   const datosCambiaron = useAppStore((s) => s.datosCambiaron);
+  const proveedores = useAppStore((s) => s.proveedores);
+  const diasAviso = useAppStore((s) => s.config?.dias_aviso_vencimiento ?? 7);
   const umbral = useUmbral();
+  const esAdmin = useEsAdmin();
+  const tiposVisibles = esAdmin ? TIPOS : TIPOS.filter((t) => t.tipo === 'ENTRADA');
 
   const [tipo, setTipo] = useState<TipoManual>('ENTRADA');
   const [cantidad, setCantidad] = useState('');
   const [precioCompra, setPrecioCompra] = useState('');
+  const [proveedorId, setProveedorId] = useState<number | null>(producto?.proveedor_id ?? null);
+  const [vencimiento, setVencimiento] = useState('');
+  const [errorVenc, setErrorVenc] = useState<string | undefined>();
   const [motivo, setMotivo] = useState(MOTIVOS.ENTRADA[0]);
   const [guardando, setGuardando] = useState(false);
   const [movimientos, setMovimientos] = useState<Movimiento[] | null>(null);
@@ -81,8 +89,22 @@ export default function MovimientoScreen() {
 
   const guardar = async () => {
     if (!valido || stockNuevo === null) return Alert.alert('Cantidad', 'Ingresa una cantidad válida.');
-    if (stockNuevo < 0) return Alert.alert('Stock insuficiente', `Solo hay ${producto.stock} unidades.`);
+    if (stockNuevo < 0) return Alert.alert('Stock insuficiente', `Solo hay ${cantidadConUnidad(producto.stock, producto.unidad)}.`);
     const pc = aNumero(precioCompra);
+    let fechaVenc: string | undefined;
+    if (tipo === 'ENTRADA' && vencimiento.trim()) {
+      const iso = dmyAIso(vencimiento);
+      if (!iso) {
+        setErrorVenc('Fecha inválida. Usa DD/MM/AAAA.');
+        return;
+      }
+      if (iso < fechaISO()) {
+        setErrorVenc('La fecha ya pasó: no ingreses mercadería vencida.');
+        return;
+      }
+      fechaVenc = iso;
+    }
+    setErrorVenc(undefined);
     setGuardando(true);
     try {
       await api.registrarMovimiento({
@@ -90,12 +112,15 @@ export default function MovimientoScreen() {
         tipo,
         cantidad: n,
         motivo: motivo.trim() || undefined,
-        precio_compra: tipo === 'ENTRADA' && Number.isFinite(pc) ? pc : undefined,
+        precio_compra: tipo === 'ENTRADA' && esAdmin && Number.isFinite(pc) ? pc : undefined,
+        proveedor_id: tipo === 'ENTRADA' && proveedorId ? proveedorId : undefined,
+        fecha_vencimiento: fechaVenc,
       });
       await Promise.all([datosCambiaron(), cargarKardex()]);
       setCantidad('');
       setPrecioCompra('');
-      Alert.alert('Listo', `Stock actualizado: ${stockNuevo} ${producto.unidad}.`);
+      setVencimiento('');
+      Alert.alert('Listo', `Stock actualizado: ${cantidadConUnidad(stockNuevo, producto.unidad)}.`);
     } catch (e) {
       Alert.alert('No se pudo registrar', mensajeError(e));
     } finally {
@@ -110,17 +135,26 @@ export default function MovimientoScreen() {
           <Text style={styles.nombre}>{producto.nombre}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: 6 }}>
             <Text style={styles.stock}>{producto.stock}</Text>
-            <Text style={{ color: colors.textMuted }}>{producto.unidad} en stock</Text>
+            <Text style={{ color: colors.textMuted }}>{nombreUnidad(producto.stock, producto.unidad)} en stock</Text>
             <View style={{ flex: 1 }} />
             <InsigniaStock stock={producto.stock} umbral={umbral} />
           </View>
-          <Pressable onPress={() => router.push({ pathname: '/producto/[id]', params: { id: String(producto.id) } })}>
-            <Text style={{ color: colors.primary, fontWeight: '600', marginTop: spacing.sm }}>Editar datos del producto</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm }}>
+            {producto.fecha_vencimiento ? (
+              <Text style={styles.movDetalle}>Vence: {isoADmy(producto.fecha_vencimiento)}</Text>
+            ) : null}
+            <InsigniaVencimiento dias={producto.dias_para_vencer ?? null} diasAviso={diasAviso} />
+            {producto.proveedor ? <Text style={styles.movDetalle}>Proveedor: {producto.proveedor}</Text> : null}
+          </View>
+          {esAdmin && (
+            <Pressable onPress={() => router.push({ pathname: '/producto/[id]', params: { id: String(producto.id) } })}>
+              <Text style={{ color: colors.primary, fontWeight: '600', marginTop: spacing.sm }}>Editar datos del producto</Text>
+            </Pressable>
+          )}
         </Tarjeta>
 
         <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-          {TIPOS.map((t) => (
+          {tiposVisibles.map((t) => (
             <Pressable
               key={t.tipo}
               onPress={() => cambiarTipo(t.tipo)}
@@ -141,7 +175,7 @@ export default function MovimientoScreen() {
             value={cantidad}
             onChangeText={(t) => setCantidad(t.replace(/\D/g, ''))}
           />
-          {tipo === 'ENTRADA' && (
+          {tipo === 'ENTRADA' && esAdmin && (
             <Campo
               etiqueta="Nuevo precio de compra (opcional)"
               placeholder={producto.precio_compra.toFixed(2)}
@@ -149,6 +183,30 @@ export default function MovimientoScreen() {
               value={precioCompra}
               onChangeText={setPrecioCompra}
             />
+          )}
+          {tipo === 'ENTRADA' && (
+            <>
+              <Text style={styles.etiqueta}>Proveedor</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md }}>
+                <Chip texto="Sin proveedor" activo={proveedorId === null} onPress={() => setProveedorId(null)} />
+                {proveedores.map((p) => (
+                  <Chip key={p.id} texto={p.nombre} icono="business-outline" activo={proveedorId === p.id} onPress={() => setProveedorId(p.id)} />
+                ))}
+              </View>
+              <Campo
+                etiqueta="Fecha de vencimiento del lote (opcional)"
+                placeholder="DD/MM/AAAA"
+                keyboardType="number-pad"
+                maxLength={10}
+                value={vencimiento}
+                onChangeText={(t) => {
+                  setVencimiento(mascaraFecha(t));
+                  setErrorVenc(undefined);
+                }}
+                error={errorVenc}
+                ayuda="Si la llenas, se actualiza la fecha de vencimiento del producto y se reprograma el aviso."
+              />
+            </>
           )}
           <Text style={styles.etiqueta}>Motivo</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm }}>
@@ -186,6 +244,11 @@ export default function MovimientoScreen() {
                     {fechaHora(m.fecha)}
                     {m.motivo ? ` · ${m.motivo}` : ''}
                   </Text>
+                  {m.usuario || m.proveedor ? (
+                    <Text style={styles.movDetalle}>
+                      {[m.usuario && `Por ${m.usuario}`, m.proveedor && `Prov. ${m.proveedor}`].filter(Boolean).join(' · ')}
+                    </Text>
+                  ) : null}
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={{ fontWeight: '800', color: m.cantidad >= 0 ? colors.success : colors.danger }}>

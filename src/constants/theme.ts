@@ -16,6 +16,10 @@ export const colors = {
   yape: '#742284',
   yapeSoft: '#F3E8F7',
   efectivo: '#15803D',
+  plin: '#0E7490',
+  plinSoft: '#CFFAFE',
+  tarjeta: '#1D4ED8',
+  tarjetaSoft: '#DBEAFE',
   overlay: 'rgba(15, 23, 42, 0.55)',
 };
 

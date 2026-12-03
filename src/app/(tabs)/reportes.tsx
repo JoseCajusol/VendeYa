@@ -5,11 +5,12 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 
 import { GraficoBarras } from '@/components/GraficoBarras';
 import { Boton, Chip, ErrorConexion, Insignia, Kpi, Seccion, Tarjeta } from '@/components/ui';
+import { infoMetodo } from '@/constants/pagos';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import type { Periodo, ReporteInventario, ReporteVentas } from '@/types';
-import { fechaISO, moneda, moverFecha } from '@/utils/format';
+import { fechaISO, moneda, moverFecha, plural } from '@/utils/format';
 import { compartirReporteInventario, compartirReporteVentas } from '@/utils/pdf';
 
 const PERIODOS: { valor: Periodo; texto: string }[] = [
@@ -128,10 +129,15 @@ function VistaVentas({ r }: { r: ReporteVentas }) {
         <Kpi titulo="Total vendido" valor={moneda(s.total)} icono="cash-outline" />
         <Kpi titulo="N.º de ventas" valor={String(s.ventas)} icono="receipt-outline" color={colors.yape} />
         <Kpi titulo="Ticket promedio" valor={moneda(s.ticket_promedio)} icono="pricetag-outline" color={colors.warning} />
-        <Kpi titulo="Ganancia estimada" valor={moneda(s.ganancia)} icono="trending-up-outline" color={colors.success} />
+        <Kpi titulo={`Ganancia (margen ${s.margen}%)`} valor={moneda(s.ganancia)} icono="trending-up-outline" color={colors.success} />
+        <Kpi titulo="Costo de lo vendido" valor={moneda(s.costo)} icono="wallet-outline" color={colors.textMuted} />
+        <Kpi titulo="Fiado pendiente del periodo" valor={moneda(s.por_cobrar)} icono="time-outline" color={colors.danger} />
       </View>
+      {s.abonos_cobrados > 0 && (
+        <Text style={{ color: colors.textMuted, fontSize: 12 }}>Abonos de fiado cobrados en el periodo: {moneda(s.abonos_cobrados)}</Text>
+      )}
       <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-        {s.unidades} unidades vendidas{s.anuladas ? ` · ${s.anuladas} ventas anuladas (no se suman)` : ''}
+        {plural(s.unidades, 'unidad vendida', 'unidades vendidas')}{s.anuladas ? ` · ${plural(s.anuladas, 'venta anulada', 'ventas anuladas')} (no se suman)` : ''}
       </Text>
 
       <Tarjeta>
@@ -142,18 +148,18 @@ function VistaVentas({ r }: { r: ReporteVentas }) {
       <Tarjeta>
         <Text style={styles.titulo}>Por método de pago</Text>
         {r.por_metodo.map((m) => {
-          const yape = m.metodo === 'YAPE';
+          const info = infoMetodo(m.metodo);
           const pct = totalMetodos > 0 ? (m.total / totalMetodos) * 100 : 0;
           return (
             <View key={m.metodo} style={{ marginTop: spacing.md }}>
               <View style={styles.fila}>
-                <Text style={{ fontWeight: '700', color: yape ? colors.yape : colors.efectivo }}>
-                  {yape ? 'Yape' : 'Efectivo'} · {m.ventas} ventas
+                <Text style={{ fontWeight: '700', color: info.color }}>
+                  {info.titulo} · {plural(m.ventas, 'venta')}
                 </Text>
                 <Text style={{ fontWeight: '800', color: colors.text }}>{moneda(m.total)}</Text>
               </View>
               <View style={styles.barraFondo}>
-                <View style={[styles.barra, { width: `${pct}%`, backgroundColor: yape ? colors.yape : colors.efectivo }]} />
+                <View style={[styles.barra, { width: `${pct}%`, backgroundColor: info.color }]} />
               </View>
             </View>
           );
@@ -167,9 +173,12 @@ function VistaVentas({ r }: { r: ReporteVentas }) {
         r.top_productos.map((t, i) => (
           <View key={t.producto_id} style={styles.filaLista}>
             <Text style={styles.posicion}>{i + 1}</Text>
-            <Text style={{ flex: 1, color: colors.text, fontWeight: '600' }} numberOfLines={1}>
-              {t.nombre}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: '600' }} numberOfLines={1}>
+                {t.nombre}
+              </Text>
+              <Text style={{ color: colors.success, fontSize: 12 }}>Ganancia {moneda(t.ganancia)}</Text>
+            </View>
             <Text style={{ color: colors.textMuted }}>{t.cantidad} uds.</Text>
             <Text style={{ fontWeight: '800', color: colors.text, minWidth: 80, textAlign: 'right' }}>{moneda(t.total)}</Text>
           </View>

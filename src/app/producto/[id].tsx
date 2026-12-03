@@ -9,7 +9,7 @@ import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
 import { useAppStore, useUmbral } from '@/store/useAppStore';
 import type { Producto } from '@/types';
-import { aNumero, moneda } from '@/utils/format';
+import { aNumero, dmyAIso, fechaISO, isoADmy, mascaraFecha, moneda } from '@/utils/format';
 
 const UNIDADES = ['unidad', 'paquete', 'bolsa', 'botella', 'lata', 'caja', 'kg', 'litro'];
 
@@ -23,6 +23,8 @@ function formDesde(p?: Producto | null, codigo?: string) {
     precio_venta: p ? String(p.precio_venta) : '',
     unidad: p?.unidad ?? 'unidad',
     stock: p ? String(p.stock) : '',
+    proveedor_id: p?.proveedor_id ?? (null as number | null),
+    vencimiento: isoADmy(p?.fecha_vencimiento ?? null),
   };
 }
 
@@ -31,6 +33,7 @@ export default function ProductoFormScreen() {
   const esNuevo = id === 'nuevo';
   const productos = useAppStore((s) => s.productos);
   const categorias = useAppStore((s) => s.categorias);
+  const proveedores = useAppStore((s) => s.proveedores);
   const datosCambiaron = useAppStore((s) => s.datosCambiaron);
   const cargarCategorias = useAppStore((s) => s.cargarCategorias);
   const codigoEscaneado = useAppStore((s) => s.codigoEscaneado);
@@ -84,6 +87,9 @@ export default function ProductoFormScreen() {
     if (form.precio_compra.trim() && (!Number.isFinite(compra) || compra < 0)) e.precio_compra = 'Precio de compra inválido.';
     if (Number.isFinite(compra) && Number.isFinite(venta) && compra > venta) e.precio_venta = 'El precio de venta es menor que el de compra.';
     if (esNuevo && form.stock.trim() && !/^\d+$/.test(form.stock.trim())) e.stock = 'El stock debe ser un número entero.';
+    const vence = dmyAIso(form.vencimiento);
+    if (vence === undefined) e.vencimiento = 'Usa el formato DD/MM/AAAA con una fecha que exista.';
+    else if (vence && esNuevo && vence < fechaISO()) e.vencimiento = 'Esa fecha ya pasó: ¿el producto ya está vencido?';
     const repetido = productos.find((p) => form.codigo_barras.trim() && p.codigo_barras === form.codigo_barras.trim() && p.id !== producto?.id);
     if (repetido) e.codigo_barras = `Este código ya pertenece a "${repetido.nombre}".`;
     setErrores(e);
@@ -128,6 +134,8 @@ export default function ProductoFormScreen() {
       precio_compra: Number.isFinite(compra) ? compra : 0,
       precio_venta: venta,
       unidad: form.unidad,
+      proveedor_id: form.proveedor_id,
+      fecha_vencimiento: dmyAIso(form.vencimiento) ?? null,
       ...(esNuevo ? { stock: form.stock.trim() ? parseInt(form.stock, 10) : 0 } : {}),
     };
     try {
@@ -294,6 +302,34 @@ export default function ProductoFormScreen() {
             {UNIDADES.map((u) => (
               <Chip key={u} texto={u} activo={form.unidad === u} onPress={() => setForm((f) => ({ ...f, unidad: u }))} />
             ))}
+          </View>
+        </Tarjeta>
+
+        <Tarjeta>
+          <Campo
+            etiqueta="Fecha de vencimiento"
+            placeholder="DD/MM/AAAA"
+            keyboardType="number-pad"
+            maxLength={10}
+            value={form.vencimiento}
+            onChangeText={(t) => setForm((f) => ({ ...f, vencimiento: mascaraFecha(t) }))}
+            error={errores.vencimiento}
+            ayuda="Opcional. Recibirás una notificación antes de que venza (Más > Notificaciones)."
+            derecha={
+              form.vencimiento ? (
+                <Pressable onPress={() => setForm((f) => ({ ...f, vencimiento: '' }))} hitSlop={10}>
+                  <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+                </Pressable>
+              ) : undefined
+            }
+          />
+          <Text style={styles.etiqueta}>Proveedor habitual</Text>
+          <View style={styles.chips}>
+            <Chip texto="Ninguno" activo={form.proveedor_id === null} onPress={() => setForm((f) => ({ ...f, proveedor_id: null }))} />
+            {proveedores.map((p) => (
+              <Chip key={p.id} texto={p.nombre} activo={form.proveedor_id === p.id} onPress={() => setForm((f) => ({ ...f, proveedor_id: p.id }))} />
+            ))}
+            <Chip texto="Gestionar" icono="business-outline" activo={false} onPress={() => router.push('/proveedores')} />
           </View>
         </Tarjeta>
 

@@ -9,6 +9,7 @@ import { Boton, InsigniaStock, Stepper } from '@/components/ui';
 import { colors, radius, spacing } from '@/constants/theme';
 import { ApiError, api, mensajeError } from '@/services/api';
 import { totalCarrito, useAppStore, useUmbral } from '@/store/useAppStore';
+import { useEsAdmin } from '@/store/useSesion';
 import type { Producto } from '@/types';
 import { moneda } from '@/utils/format';
 
@@ -40,6 +41,7 @@ export default function EscanerScreen() {
   const setCodigoEscaneado = useAppStore((s) => s.setCodigoEscaneado);
   const cargarProductos = useAppStore((s) => s.cargarProductos);
   const umbral = useUmbral();
+  const esAdmin = useEsAdmin();
 
   const mostrarAviso = (texto: string, ok: boolean) => {
     setAviso({ texto, ok });
@@ -205,15 +207,19 @@ export default function EscanerScreen() {
               <>
                 <Text style={styles.codigo}>{lectura.codigo}</Text>
                 <Text style={styles.nombre}>Producto no registrado</Text>
-                <Text style={styles.nota}>Este código de barras aún no está en tu catálogo.</Text>
+                <Text style={styles.nota}>
+                  {esAdmin ? 'Este código de barras aún no está en tu catálogo.' : 'Este código no está en el catálogo. Pide al administrador que lo registre.'}
+                </Text>
                 <View style={styles.filaBotones}>
                   <Boton titulo="Escanear otro" variante="secundario" onPress={reanudar} estilo={{ flex: 1 }} />
-                  <Boton
-                    titulo="Registrarlo"
-                    icono="add"
-                    onPress={() => router.replace({ pathname: '/producto/[id]', params: { id: 'nuevo', codigo: lectura.codigo } })}
-                    estilo={{ flex: 1 }}
-                  />
+                  {esAdmin && (
+                    <Boton
+                      titulo="Registrarlo"
+                      icono="add"
+                      onPress={() => router.replace({ pathname: '/producto/[id]', params: { id: 'nuevo', codigo: lectura.codigo } })}
+                      estilo={{ flex: 1 }}
+                    />
+                  )}
                 </View>
               </>
             )}

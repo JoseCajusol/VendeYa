@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Boton, Campo, EstadoVacio, Tarjeta } from '@/components/ui';
+import { METODOS } from '@/constants/pagos';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
+import { notificarStockBajo } from '@/services/notificaciones';
 import { totalCarrito, useAppStore } from '@/store/useAppStore';
 import type { Cliente, MetodoPago, TipoDocumento } from '@/types';
-import { aNumero, moneda } from '@/utils/format';
+import { aNumero, moneda, nombreCliente } from '@/utils/format';
 
 const BILLETES = [10, 20, 50, 100, 200];
 
@@ -19,43 +21,89 @@ export default function CobrarScreen() {
   const datosCambiaron = useAppStore((s) => s.datosCambiaron);
   const [metodo, setMetodo] = useState<MetodoPago>('EFECTIVO');
   const [recibido, setRecibido] = useState('');
+  const [operacion, setOperacion] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [tipoDocumento, setTipoDocumento] = useState<TipoDocumento>('DNI');
   const [numeroDocumento, setNumeroDocumento] = useState('');
   const [cliente, setCliente] = useState<Cliente | null>(null);
   const [consultando, setConsultando] = useState(false);
+  /** Si Factiliza no responde o no está configurado, se pide el nombre a mano. */
+  const [nombreManual, setNombreManual] = useState<string | null>(null);
 
   const total = totalCarrito(carrito);
   const montoRecibido = recibido.trim() === '' ? total : aNumero(recibido);
   const vuelto = Number.isFinite(montoRecibido) ? Math.round((montoRecibido - total) * 100) / 100 : NaN;
   const efectivoInvalido = metodo === 'EFECTIVO' && (!Number.isFinite(montoRecibido) || vuelto < 0);
+  const fiadoSinCliente = metodo === 'FIADO' && !cliente;
+  const digitos = tipoDocumento === 'DNI' ? 8 : 11;
+
+  const limpiarCliente = () => {
+    setCliente(null);
+    setNombreManual(null);
+  };
 
   const consultarCliente = async () => {
-    const esperado = tipoDocumento === 'DNI' ? 8 : 11;
-    if (!new RegExp(`^\\d{${esperado}}$`).test(numeroDocumento.trim())) {
-      Alert.alert('Documento inválido', `Ingresa un ${tipoDocumento} de ${esperado} dígitos.`);
+    const numero = numeroDocumento.trim();
+    if (!new RegExp(`^\\d{${digitos}}$`).test(numero)) {
+      Alert.alert('Documento inválido', `Ingresa un ${tipoDocumento} de ${digitos} dígitos.`);
       return;
     }
     setConsultando(true);
     try {
-      const resultado = await api.consultarDocumento(tipoDocumento, numeroDocumento.trim());
+      // 1) ¿Ya es cliente del negocio? (no gasta consultas de Factiliza)
+      const local = await api.buscarCliente(tipoDocumento, numero);
+      if (local) {
+        setCliente(local);
+        return;
+      }
+      // 2) Consultar RENIEC/SUNAT por medio de Factiliza (el token vive solo en el servidor)
+      const resultado = await api.consultarDocumento(tipoDocumento, numero);
       const d = resultado.data;
-      const datos: Omit<Cliente, 'id'> = {
+      const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+      const guardado = await api.guardarCliente({
+        tipo_documento: tipoDocumento,
+        numero_documento: numero,
+        nombres: texto(d.nombres),
+        apellido_paterno: texto(d.apellido_paterno),
+        apellido_materno: texto(d.apellido_materno),
+        razon_social: texto(d.nombre_o_razon_social),
+        direccion: texto(d.direccion_completa) ?? texto(d.direccion),
+        estado: texto(d.estado),
+        condicion: texto(d.condicion),
+      });
+      setCliente(guardado);
+    } catch (e) {
+      // Caso adverso: sin internet o sin token de Factiliza. La venta no se bloquea: se registra a mano.
+      setNombreManual('');
+      Alert.alert('No se pudo consultar el documento', `${mensajeError(e)}\n\nPuedes escribir el nombre del cliente a mano.`);
+    } finally {
+      setConsultando(false);
+    }
+  };
+
+  const guardarManual = async () => {
+    const nombre = (nombreManual ?? '').trim();
+    if (nombre.length < 3) {
+      Alert.alert('Nombre', 'Escribe el nombre completo del cliente.');
+      return;
+    }
+    setConsultando(true);
+    try {
+      const guardado = await api.guardarCliente({
         tipo_documento: tipoDocumento,
         numero_documento: numeroDocumento.trim(),
-        nombres: typeof d.nombres === 'string' ? d.nombres : null,
-        apellido_paterno: typeof d.apellido_paterno === 'string' ? d.apellido_paterno : null,
-        apellido_materno: typeof d.apellido_materno === 'string' ? d.apellido_materno : null,
-        razon_social: typeof d.nombre_o_razon_social === 'string' ? d.nombre_o_razon_social : null,
-        direccion: typeof d.direccion_completa === 'string' ? d.direccion_completa : typeof d.direccion === 'string' ? d.direccion : null,
-        estado: typeof d.estado === 'string' ? d.estado : null,
-        condicion: typeof d.condicion === 'string' ? d.condicion : null,
-      };
-      const guardado = await api.guardarCliente(datos);
+        nombres: tipoDocumento === 'DNI' ? nombre : null,
+        apellido_paterno: null,
+        apellido_materno: null,
+        razon_social: tipoDocumento === 'RUC' ? nombre : null,
+        direccion: null,
+        estado: null,
+        condicion: null,
+      });
       setCliente(guardado);
-      Alert.alert('Cliente encontrado', guardado.razon_social ?? [guardado.nombres, guardado.apellido_paterno, guardado.apellido_materno].filter(Boolean).join(' '));
+      setNombreManual(null);
     } catch (e) {
-      Alert.alert('No se pudo consultar', mensajeError(e));
+      Alert.alert('No se pudo guardar el cliente', mensajeError(e));
     } finally {
       setConsultando(false);
     }
@@ -70,12 +118,17 @@ export default function CobrarScreen() {
   }
 
   const confirmar = async () => {
+    if (fiadoSinCliente) {
+      Alert.alert('Falta el cliente', 'Para vender al fiado registra primero al cliente con su DNI.');
+      return;
+    }
     setEnviando(true);
     try {
       const venta = await api.registrarVenta({
         items: carrito.map((i) => ({ producto_id: i.producto_id, cantidad: i.cantidad })),
         metodo_pago: metodo,
         monto_recibido: metodo === 'EFECTIVO' ? montoRecibido : undefined,
+        operacion: (metodo === 'TARJETA' || metodo === 'PLIN') && operacion.trim() ? operacion.trim() : undefined,
         cliente_id: cliente?.id,
       });
       vaciarCarrito();
@@ -83,10 +136,11 @@ export default function CobrarScreen() {
       router.replace({ pathname: '/venta/[id]', params: { id: String(venta.id), nueva: '1' } });
       const alertas = venta.alertas_stock ?? [];
       if (alertas.length > 0) {
-        Alert.alert(
-          '⚠️ Stock bajo',
-          `Debes comprar más de:\n\n${alertas.map((a) => `• ${a.nombre}: quedan ${a.stock}`).join('\n')}`,
-        );
+        // Capacidad U3: notificación local. Si no hay permiso, se usa el aviso dentro de la app.
+        const notificado = await notificarStockBajo(alertas).catch(() => false);
+        if (!notificado) {
+          Alert.alert('⚠️ Stock bajo', `Debes comprar más de:\n\n${alertas.map((a) => `• ${a.nombre}: quedan ${a.stock}`).join('\n')}`);
+        }
       }
     } catch (e) {
       Alert.alert('No se pudo registrar la venta', mensajeError(e));
@@ -96,22 +150,18 @@ export default function CobrarScreen() {
     }
   };
 
+  const info = METODOS.find((m) => m.metodo === metodo)!;
+  const tituloBoton: Record<MetodoPago, string> = {
+    EFECTIVO: 'Confirmar venta',
+    YAPE: 'Ya recibí el Yape — Confirmar',
+    PLIN: 'Ya recibí el Plin — Confirmar',
+    TARJETA: 'Pago aprobado — Confirmar',
+    FIADO: 'Registrar venta al fiado',
+  };
+
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
-        <Tarjeta>
-          <Text style={styles.subtitulo}>Cliente (opcional)</Text>
-          <View style={styles.documentos}>
-            {(['DNI', 'RUC'] as TipoDocumento[]).map((tipo) => (
-              <Pressable key={tipo} style={[styles.documento, tipoDocumento === tipo && styles.documentoActivo]} onPress={() => { setTipoDocumento(tipo); setNumeroDocumento(''); setCliente(null); }}>
-                <Text style={[styles.documentoTexto, tipoDocumento === tipo && { color: colors.primary }]}>{tipo}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Campo etiqueta={`Número de ${tipoDocumento}`} value={numeroDocumento} onChangeText={(v) => { setNumeroDocumento(v.replace(/\D/g, '')); setCliente(null); }} keyboardType="number-pad" placeholder={tipoDocumento === 'DNI' ? '8 dígitos' : '11 dígitos'} />
-          <Boton titulo={`Consultar ${tipoDocumento}`} icono="search-outline" variante="secundario" cargando={consultando} onPress={consultarCliente} />
-          {cliente && <Text style={styles.clienteEncontrado}>{cliente.razon_social ?? [cliente.nombres, cliente.apellido_paterno, cliente.apellido_materno].filter(Boolean).join(' ')}</Text>}
-        </Tarjeta>
         <Tarjeta estilo={{ alignItems: 'center' }}>
           <Text style={{ color: colors.textMuted }}>Total a cobrar</Text>
           <Text style={styles.total}>{moneda(total)}</Text>
@@ -122,25 +172,84 @@ export default function CobrarScreen() {
 
         <View>
           <Text style={styles.subtitulo}>Método de pago</Text>
-          <View style={{ flexDirection: 'row', gap: spacing.md }}>
-            <OpcionPago
-              activo={metodo === 'EFECTIVO'}
-              color={colors.efectivo}
-              icono="cash-outline"
-              titulo="Efectivo"
-              onPress={() => setMetodo('EFECTIVO')}
-            />
-            <OpcionPago
-              activo={metodo === 'YAPE'}
-              color={colors.yape}
-              icono="qr-code-outline"
-              titulo="Yape"
-              onPress={() => setMetodo('YAPE')}
-            />
+          <View style={styles.metodos}>
+            {METODOS.map((m) => (
+              <Pressable
+                key={m.metodo}
+                onPress={() => setMetodo(m.metodo)}
+                style={[styles.opcion, metodo === m.metodo && { borderColor: m.color, backgroundColor: m.color + '14' }]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: metodo === m.metodo }}
+              >
+                <Ionicons name={m.icono} size={26} color={metodo === m.metodo ? m.color : colors.textMuted} />
+                <Text style={[styles.opcionTexto, { color: metodo === m.metodo ? m.color : colors.text }]}>{m.titulo}</Text>
+              </Pressable>
+            ))}
           </View>
         </View>
 
-        {metodo === 'EFECTIVO' ? (
+        <Tarjeta estilo={metodo === 'FIADO' ? { borderColor: colors.warning } : undefined}>
+          <Text style={styles.subtitulo}>Cliente {metodo === 'FIADO' ? '(obligatorio para fiar)' : '(opcional)'}</Text>
+          {cliente ? (
+            <View style={styles.clienteFila}>
+              <Ionicons name="person-circle" size={36} color={colors.success} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontWeight: '800', color: colors.text }}>{nombreCliente(cliente)}</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                  {cliente.tipo_documento} {cliente.numero_documento}
+                </Text>
+              </View>
+              <Pressable onPress={limpiarCliente} hitSlop={10}>
+                <Ionicons name="close-circle" size={22} color={colors.textMuted} />
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <View style={styles.documentos}>
+                {(['DNI', 'RUC'] as TipoDocumento[]).map((tipo) => (
+                  <Pressable
+                    key={tipo}
+                    style={[styles.documento, tipoDocumento === tipo && styles.documentoActivo]}
+                    onPress={() => {
+                      setTipoDocumento(tipo);
+                      setNumeroDocumento('');
+                      limpiarCliente();
+                    }}
+                  >
+                    <Text style={[styles.documentoTexto, tipoDocumento === tipo && { color: colors.primary }]}>{tipo}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Campo
+                etiqueta={`Número de ${tipoDocumento}`}
+                value={numeroDocumento}
+                onChangeText={(v) => {
+                  setNumeroDocumento(v.replace(/\D/g, ''));
+                  limpiarCliente();
+                }}
+                keyboardType="number-pad"
+                maxLength={digitos}
+                placeholder={`${digitos} dígitos`}
+              />
+              {nombreManual === null ? (
+                <Boton titulo={`Buscar ${tipoDocumento}`} icono="search-outline" variante="secundario" cargando={consultando} onPress={consultarCliente} />
+              ) : (
+                <>
+                  <Campo
+                    etiqueta={tipoDocumento === 'DNI' ? 'Nombre completo' : 'Razón social'}
+                    value={nombreManual}
+                    onChangeText={setNombreManual}
+                    autoCapitalize="words"
+                    placeholder="Ej: María López Díaz"
+                  />
+                  <Boton titulo="Guardar cliente" icono="person-add-outline" variante="secundario" cargando={consultando} onPress={guardarManual} />
+                </>
+              )}
+            </>
+          )}
+        </Tarjeta>
+
+        {metodo === 'EFECTIVO' && (
           <Tarjeta>
             <Campo
               etiqueta="¿Con cuánto paga el cliente?"
@@ -168,7 +277,9 @@ export default function CobrarScreen() {
               </Text>
             </View>
           </Tarjeta>
-        ) : (
+        )}
+
+        {metodo === 'YAPE' && (
           <Tarjeta estilo={{ alignItems: 'center', borderColor: colors.yape }}>
             <Text style={[styles.subtitulo, { color: colors.yape }]}>Muestra este QR al cliente</Text>
             {config?.yape_qr_url ? (
@@ -176,25 +287,52 @@ export default function CobrarScreen() {
             ) : (
               <View style={styles.sinQr}>
                 <Ionicons name="qr-code-outline" size={56} color={colors.yape} />
-                <Text style={{ textAlign: 'center', color: colors.text }}>
-                  Aún no subiste el QR de tu Yape. Puedes subirlo en Ajustes.
-                </Text>
-                <Boton titulo="Ir a Ajustes" variante="yape" compacto onPress={() => router.push('/ajustes')} />
+                <Text style={{ textAlign: 'center', color: colors.text }}>Aún no se subió el QR de Yape. El administrador puede subirlo en Ajustes.</Text>
               </View>
             )}
-            <Text style={styles.yapeMonto}>{moneda(total)}</Text>
-            {config?.yape_titular ? <Text style={styles.yapeDato}>A nombre de: {config.yape_titular}</Text> : null}
-            {config?.yape_numero ? <Text style={styles.yapeDato}>Celular: {config.yape_numero}</Text> : null}
-            <Text style={styles.yapeNota}>Confirma la venta solo cuando veas la notificación del Yape recibido en tu celular.</Text>
+            <Text style={[styles.montoGrande, { color: colors.yape }]}>{moneda(total)}</Text>
+            {config?.yape_titular ? <Text style={styles.dato}>A nombre de: {config.yape_titular}</Text> : null}
+            {config?.yape_numero ? <Text style={styles.dato}>Celular: {config.yape_numero}</Text> : null}
+            <Text style={styles.nota}>Confirma la venta solo cuando veas la notificación del Yape recibido en tu celular.</Text>
           </Tarjeta>
         )}
 
+        {metodo === 'PLIN' && (
+          <Tarjeta estilo={{ alignItems: 'center', borderColor: colors.plin }}>
+            <Ionicons name="phone-portrait-outline" size={40} color={colors.plin} />
+            <Text style={[styles.montoGrande, { color: colors.plin }]}>{moneda(total)}</Text>
+            <Text style={styles.dato}>{config?.plin_numero ? `Plin al número ${config.plin_numero}` : 'Configura tu número de Plin en Ajustes.'}</Text>
+            <View style={{ alignSelf: 'stretch', marginTop: spacing.md }}>
+              <Campo etiqueta="N.º de operación (opcional)" value={operacion} onChangeText={setOperacion} keyboardType="number-pad" maxLength={30} />
+            </View>
+          </Tarjeta>
+        )}
+
+        {metodo === 'TARJETA' && (
+          <Tarjeta estilo={{ borderColor: colors.tarjeta }}>
+            <Text style={styles.dato}>Cobra {moneda(total)} en tu POS (Izipay, Niubiz u otro) y anota el número de operación del voucher.</Text>
+            <View style={{ marginTop: spacing.md }}>
+              <Campo etiqueta="N.º de operación del voucher (opcional)" value={operacion} onChangeText={setOperacion} keyboardType="number-pad" maxLength={30} />
+            </View>
+          </Tarjeta>
+        )}
+
+        {metodo === 'FIADO' && (
+          <View style={styles.avisoFiado}>
+            <Ionicons name="information-circle" size={22} color={colors.warning} />
+            <Text style={{ flex: 1, color: colors.text }}>
+              El total quedará como deuda del cliente. Podrás registrar sus abonos en Más &gt; Fiados por cobrar.
+            </Text>
+          </View>
+        )}
+
         <Boton
-          titulo={metodo === 'YAPE' ? 'Ya recibí el Yape — Confirmar' : 'Confirmar venta'}
+          titulo={tituloBoton[metodo]}
           icono="checkmark-circle"
           variante={metodo === 'YAPE' ? 'yape' : 'primario'}
+          estilo={metodo === 'PLIN' || metodo === 'TARJETA' || metodo === 'FIADO' ? { backgroundColor: info.color } : undefined}
           cargando={enviando}
-          deshabilitado={efectivoInvalido}
+          deshabilitado={efectivoInvalido || fiadoSinCliente}
           onPress={confirmar}
         />
       </ScrollView>
@@ -202,51 +340,23 @@ export default function CobrarScreen() {
   );
 }
 
-function OpcionPago({
-  activo,
-  color,
-  icono,
-  titulo,
-  onPress,
-}: {
-  activo: boolean;
-  color: string;
-  icono: 'cash-outline' | 'qr-code-outline';
-  titulo: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.opcion, activo && { borderColor: color, backgroundColor: color + '14' }]}
-    >
-      <Ionicons name={icono} size={30} color={activo ? color : colors.textMuted} />
-      <Text style={[styles.opcionTexto, { color: activo ? color : colors.text }]}>{titulo}</Text>
-      {activo && <Ionicons name="checkmark-circle" size={18} color={color} style={{ position: 'absolute', top: 8, right: 8 }} />}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   total: { fontSize: 40, fontWeight: '900', color: colors.text, marginVertical: 4 },
   subtitulo: { fontSize: 15, fontWeight: '800', color: colors.text, marginBottom: spacing.sm },
+  metodos: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   opcion: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '30%',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: spacing.lg,
+    gap: 4,
+    paddingVertical: spacing.md,
     borderRadius: radius.lg,
     borderWidth: 2,
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  opcionTexto: { fontSize: 16, fontWeight: '800' },
-  billete: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
-    backgroundColor: colors.successSoft,
-  },
+  opcionTexto: { fontSize: 14, fontWeight: '800' },
+  billete: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.successSoft },
   billeteTexto: { color: colors.success, fontWeight: '700' },
   vuelto: {
     flexDirection: 'row',
@@ -260,12 +370,13 @@ const styles = StyleSheet.create({
   vueltoMonto: { fontSize: 26, fontWeight: '900', color: colors.success },
   qr: { width: 240, height: 240, borderRadius: radius.md, marginVertical: spacing.sm },
   sinQr: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
-  yapeMonto: { fontSize: 30, fontWeight: '900', color: colors.yape },
-  yapeDato: { color: colors.text, fontSize: 14 },
-  yapeNota: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: spacing.sm },
+  montoGrande: { fontSize: 30, fontWeight: '900' },
+  dato: { color: colors.text, fontSize: 14, textAlign: 'center' },
+  nota: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: spacing.sm },
   documentos: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
   documento: { flex: 1, alignItems: 'center', padding: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md },
   documentoActivo: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   documentoTexto: { fontWeight: '800', color: colors.textMuted },
-  clienteEncontrado: { color: colors.success, fontWeight: '700', textAlign: 'center', marginTop: spacing.sm },
+  clienteFila: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  avisoFiado: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', backgroundColor: colors.warningSoft, padding: spacing.md, borderRadius: radius.lg },
 });
