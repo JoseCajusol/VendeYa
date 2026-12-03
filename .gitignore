@@ -45,3 +45,6 @@ backend/config/factiliza.example.env
 backend/uploads/*
 !backend/uploads/.gitkeep
 !backend/uploads/.htaccess
+
+# Credenciales locales (no subir)
+backend/config/factiliza.env
