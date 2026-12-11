@@ -7,7 +7,7 @@ import { ErrorConexion, EstadoVacio, Insignia } from '@/components/ui';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
 import type { Deudor } from '@/types';
-import { moneda, plural } from '@/utils/format';
+import { haceDias, moneda, plural } from '@/utils/format';
 
 export default function FiadosScreen() {
   const [deudores, setDeudores] = useState<Deudor[]>([]);
@@ -64,12 +64,12 @@ export default function FiadosScreen() {
                 {d.cliente}
               </Text>
               <Text style={styles.detalle}>
-                {d.tipo_documento} {d.numero_documento} · {d.ventas} venta(s)
+                {d.tipo_documento} {d.numero_documento} · {plural(d.ventas, 'venta')}
               </Text>
               {d.dias >= 15 ? (
                 <Insignia texto={`Debe hace ${d.dias} días`} color={colors.danger} fondo={colors.dangerSoft} />
               ) : (
-                <Text style={styles.detalle}>Desde hace {d.dias} día(s)</Text>
+                <Text style={styles.detalle}>Debe desde {haceDias(d.dias)}</Text>
               )}
             </View>
             <Text style={styles.deuda}>{moneda(d.deuda)}</Text>

@@ -179,7 +179,7 @@ function VistaVentas({ r }: { r: ReporteVentas }) {
               </Text>
               <Text style={{ color: colors.success, fontSize: 12 }}>Ganancia {moneda(t.ganancia)}</Text>
             </View>
-            <Text style={{ color: colors.textMuted }}>{t.cantidad} uds.</Text>
+            <Text style={{ color: colors.textMuted }}>{plural(t.cantidad, 'unidad', 'unidades')}</Text>
             <Text style={{ fontWeight: '800', color: colors.text, minWidth: 80, textAlign: 'right' }}>{moneda(t.total)}</Text>
           </View>
         ))

@@ -117,7 +117,7 @@ export default function DetalleCajaScreen() {
         {puedeCerrarAjena && (
           <Tarjeta estilo={{ borderColor: colors.danger }}>
             <Text style={styles.subtitulo}>Cerrar esta caja</Text>
-            <Text style={styles.ayuda}>{caja.usuario} no cerró su caja. Cuenta el efectivo y ciérrala por él.</Text>
+            <Text style={styles.ayuda}>{caja.usuario} no cerró su caja. Cuenta el efectivo y ciérrala en su lugar.</Text>
             <Campo etiqueta="Efectivo contado" value={contado} onChangeText={setContado} keyboardType="decimal-pad" placeholder={esperado.toFixed(2)} />
             {contadoValido && <Diferencia diferencia={Math.round((contadoN - esperado) * 100) / 100} />}
             <View style={{ height: spacing.md }} />

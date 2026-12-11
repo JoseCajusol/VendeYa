@@ -5,6 +5,7 @@ import { Alert, AppState, ScrollView, StyleSheet, Switch, Text, View } from 'rea
 
 import { Boton, Tarjeta } from '@/components/ui';
 import { colors, radius, spacing } from '@/constants/theme';
+import { plural } from '@/utils/format';
 import {
   abrirAjustesDelTelefono,
   cantidadProgramadas,
@@ -139,7 +140,7 @@ export default function NotificacionesScreen() {
         <View style={styles.separador} />
         <Opcion
           titulo="Productos por vencer"
-          detalle={`A las 8:00 a. m., ${diasAviso} día(s) antes y el mismo día del vencimiento.`}
+          detalle={`A las 8:00 a. m., ${plural(diasAviso, 'día', 'días')} antes y el mismo día del vencimiento.`}
           valor={prefs.vencimientos}
           onCambiar={(v) => cambiar('vencimientos', v)}
           deshabilitado={!concedido}
@@ -148,10 +149,10 @@ export default function NotificacionesScreen() {
 
       <Tarjeta>
         <Text style={styles.dato}>
-          <Text style={{ fontWeight: '800' }}>{programadas}</Text> aviso(s) de vencimiento programados en este celular
+          <Text style={{ fontWeight: '800' }}>{programadas}</Text> {programadas === 1 ? 'aviso de vencimiento programado' : 'avisos de vencimiento programados'} en este celular
         </Text>
         <Text style={styles.dato}>
-          <Text style={{ fontWeight: '800' }}>{porVencer}</Text> producto(s) vencen en los próximos {diasAviso} días
+          <Text style={{ fontWeight: '800' }}>{porVencer}</Text> {porVencer === 1 ? 'producto vence' : 'productos vencen'} en los próximos {diasAviso} días
         </Text>
         <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: spacing.sm }}>
           Los días de aviso se cambian en Ajustes (administrador).

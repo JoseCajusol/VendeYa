@@ -8,7 +8,7 @@ import { METODOS } from '@/constants/pagos';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, ApiError, mensajeError } from '@/services/api';
 import type { MetodoAbono, VentaPendiente } from '@/types';
-import { aNumero, fechaCorta, moneda } from '@/utils/format';
+import { aNumero, fechaCorta, haceDias, moneda } from '@/utils/format';
 
 const METODOS_ABONO = METODOS.filter((m) => m.metodo !== 'FIADO');
 
@@ -105,7 +105,7 @@ export default function DeudaClienteScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontWeight: '700', color: colors.text }}>{v.codigo}</Text>
                     <Text style={styles.detalle}>
-                      {fechaCorta(v.fecha)} · total {moneda(v.total)} · hace {v.dias} día(s)
+                      {fechaCorta(v.fecha)} · total {moneda(v.total)} · {haceDias(v.dias)}
                     </Text>
                   </View>
                   <Text style={{ fontWeight: '900', color: colors.warning }}>{moneda(v.saldo_pendiente)}</Text>

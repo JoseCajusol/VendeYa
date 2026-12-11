@@ -18,7 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { Linking, Platform } from 'react-native';
 
 import type { Producto } from '@/types';
-import { fechaCorta, parseFechaISO } from '@/utils/format';
+import { fechaCorta, parseFechaISO, plural } from '@/utils/format';
 
 export const CANAL_STOCK = 'stock-bajo';
 export const CANAL_VENCIMIENTO = 'vencimientos';
@@ -231,10 +231,10 @@ export async function resumenVencimientosDelDia(productos: Producto[], diasAntes
   const vencidos = proximos.filter((p) => (p.dias_para_vencer ?? 0) < 0).length;
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: vencidos > 0 ? `⛔ ${vencidos} producto(s) vencido(s) en tu inventario` : `📅 ${proximos.length} producto(s) por vencer`,
+      title: vencidos > 0 ? `⛔ ${plural(vencidos, 'producto vencido', 'productos vencidos')} en tu inventario` : `📅 ${plural(proximos.length, 'producto')} por vencer`,
       body: proximos
         .slice(0, 5)
-        .map((p) => `${p.nombre}: ${(p.dias_para_vencer ?? 0) < 0 ? 'vencido' : p.dias_para_vencer === 0 ? 'vence hoy' : `en ${p.dias_para_vencer} día(s)`}`)
+        .map((p) => `${p.nombre}: ${(p.dias_para_vencer ?? 0) < 0 ? 'vencido' : p.dias_para_vencer === 0 ? 'vence hoy' : `en ${plural(p.dias_para_vencer ?? 0, 'día', 'días')}`}`)
         .join('\n'),
       data: { url: '/inventario?filtro=vencer' },
     },

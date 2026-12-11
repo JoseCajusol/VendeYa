@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 
 import { infoMetodo } from '@/constants/pagos';
 import type { Caja, Configuracion, ReporteInventario, ReporteVentas, Venta } from '@/types';
-import { fechaCorta, fechaHora, hora, moneda } from '@/utils/format';
+import { fechaCorta, fechaHora, hora, moneda, plural } from '@/utils/format';
 
 const esc = (s: string | number | null | undefined) =>
   String(s ?? '')
@@ -182,7 +182,7 @@ export function compartirCierreCaja(caja: Caja, config: Configuracion | null) {
       }`,
     )}
     <div class="kpis" style="margin-top:12px">
-      <div class="kpi">Ventas<b>${moneda(r.ventas.total)}</b>${r.ventas.cantidad} venta(s)</div>
+      <div class="kpi">Ventas<b>${moneda(r.ventas.total)}</b>${plural(r.ventas.cantidad, 'venta')}</div>
       <div class="kpi">Total cobrado<b>${moneda(r.total_cobrado)}</b>sin lo fiado</div>
       <div class="kpi">Efectivo esperado<b>${moneda(e.esperado)}</b></div>
       ${cerrada ? `<div class="kpi">Efectivo contado<b>${moneda(caja.efectivo_contado ?? 0)}</b><span class="${dif < -0.005 ? 'agotado' : dif > 0.005 ? 'bajo' : ''}">${textoDif}</span></div>` : ''}
@@ -199,7 +199,7 @@ export function compartirCierreCaja(caja: Caja, config: Configuracion | null) {
     </table>
     <h2>Ventas por método de pago</h2>
     ${metodos ? `<table><tr><th>Método</th><th class="r">Ventas</th><th class="r">Total</th></tr>${metodos}</table>` : '<p class="muted">Sin ventas.</p>'}
-    ${r.anuladas.cantidad ? `<p class="muted">${r.anuladas.cantidad} venta(s) anulada(s) por ${moneda(r.anuladas.total)} no se cuentan.</p>` : ''}
+    ${r.anuladas.cantidad ? `<p class="muted">${plural(r.anuladas.cantidad, 'venta anulada', 'ventas anuladas')} por ${moneda(r.anuladas.total)} no se cuentan.</p>` : ''}
     ${abonos ? `<h2>Abonos de fiado cobrados</h2><table><tr><th>Método</th><th class="r">Abonos</th><th class="r">Total</th></tr>${abonos}</table>` : ''}
     ${movimientos ? `<h2>Ingresos y egresos de efectivo</h2><table><tr><th>Hora</th><th>Tipo</th><th>Motivo</th><th class="r">Monto</th></tr>${movimientos}</table>` : ''}
     ${caja.nota_apertura || caja.nota_cierre ? `<h2>Notas</h2>${caja.nota_apertura ? `<p>Apertura: ${esc(caja.nota_apertura)}</p>` : ''}${caja.nota_cierre ? `<p>Cierre: ${esc(caja.nota_cierre)}</p>` : ''}` : ''}

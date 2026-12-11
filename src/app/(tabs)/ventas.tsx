@@ -8,7 +8,7 @@ import { infoMetodo, METODOS } from '@/constants/pagos';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
 import type { MetodoPago, Venta } from '@/types';
-import { fechaCorta, fechaISO, hora, inicioDe, moneda } from '@/utils/format';
+import { fechaCorta, fechaISO, hora, inicioDe, moneda, plural } from '@/utils/format';
 
 type Rango = 'hoy' | 'semana' | 'mes' | 'todo';
 
@@ -93,7 +93,7 @@ export default function VentasScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.codigo}>{v.codigo}</Text>
                 <Text style={styles.detalle} numberOfLines={1}>
-                  {rango === 'hoy' ? hora(v.fecha) : `${fechaCorta(v.fecha)} ${hora(v.fecha)}`} · {v.items_count} uds. · {m.titulo}
+                  {rango === 'hoy' ? hora(v.fecha) : `${fechaCorta(v.fecha)} ${hora(v.fecha)}`} · {plural(v.items_count ?? 0, 'unidad', 'unidades')} · {m.titulo}
                   {v.vendedor ? ` · ${v.vendedor}` : ''}
                 </Text>
                 {v.cliente ? (

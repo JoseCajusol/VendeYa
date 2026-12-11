@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult, type BarcodeType } from 'expo-camera';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Boton, InsigniaStock, Stepper } from '@/components/ui';
@@ -28,7 +28,15 @@ type Lectura =
  */
 export default function EscanerScreen() {
   const { modo = 'venta' } = useLocalSearchParams<{ modo?: 'venta' | 'codigo' }>();
-  const [permiso, pedirPermiso] = useCameraPermissions();
+  const [permiso, pedirPermiso, consultarPermiso] = useCameraPermissions();
+
+  // Si el usuario activa la cámara en Ajustes y vuelve a la app, se vuelve a leer el permiso
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') consultarPermiso();
+    });
+    return () => sub.remove();
+  }, [consultarPermiso]);
   const [linterna, setLinterna] = useState(false);
   const [lectura, setLectura] = useState<Lectura | null>(null);
   const [cantidad, setCantidad] = useState(1);

@@ -109,3 +109,6 @@ export const cantidadConUnidad = (n: number, unidad?: string) => `${n} ${nombreU
 
 /** "1 venta", "3 ventas" */
 export const plural = (n: number, singular: string, pluralTexto = `${singular}s`) => `${n} ${n === 1 ? singular : pluralTexto}`;
+
+/** 0 → 'hoy', 1 → 'hace 1 día', n → 'hace n días' */
+export const haceDias = (n: number) => (n <= 0 ? 'hoy' : `hace ${plural(n, 'día', 'días')}`);
