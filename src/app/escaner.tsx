@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult, type BarcodeType } from 'expo-camera';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Boton, InsigniaStock, Stepper } from '@/components/ui';
@@ -105,7 +105,17 @@ export default function EscanerScreen() {
         <Ionicons name="camera-outline" size={64} color={colors.primary} />
         <Text style={styles.permisoTitulo}>Necesitamos usar tu cámara</Text>
         <Text style={styles.permisoTexto}>VendeYa usa la cámara como lector de códigos de barras para agregar productos rápidamente.</Text>
-        <Boton titulo="Permitir cámara" icono="checkmark" onPress={pedirPermiso} estilo={{ alignSelf: 'stretch', marginTop: spacing.lg }} />
+        {permiso.canAskAgain ? (
+          <Boton titulo="Permitir cámara" icono="checkmark" onPress={pedirPermiso} estilo={{ alignSelf: 'stretch', marginTop: spacing.lg }} />
+        ) : (
+          <>
+            {/* El usuario eligió "No permitir" y Android ya no vuelve a preguntar: solo se puede activar desde Ajustes */}
+            <Text style={styles.permisoTexto}>
+              El permiso de cámara está bloqueado. Actívalo en Ajustes del celular o busca el producto por su nombre en Vender.
+            </Text>
+            <Boton titulo="Abrir ajustes" icono="settings-outline" onPress={() => Linking.openSettings()} estilo={{ alignSelf: 'stretch', marginTop: spacing.lg }} />
+          </>
+        )}
         <Boton titulo="Volver" variante="fantasma" onPress={() => router.back()} estilo={{ alignSelf: 'stretch' }} />
       </SafeAreaView>
     );

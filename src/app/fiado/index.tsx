@@ -7,7 +7,7 @@ import { ErrorConexion, EstadoVacio, Insignia } from '@/components/ui';
 import { colors, radius, spacing } from '@/constants/theme';
 import { api, mensajeError } from '@/services/api';
 import type { Deudor } from '@/types';
-import { moneda } from '@/utils/format';
+import { moneda, plural } from '@/utils/format';
 
 export default function FiadosScreen() {
   const [deudores, setDeudores] = useState<Deudor[]>([]);
@@ -47,7 +47,7 @@ export default function FiadosScreen() {
             <View style={styles.resumen}>
               <Text style={{ color: '#FEF3C7', fontSize: 12 }}>Total por cobrar</Text>
               <Text style={styles.resumenTotal}>{moneda(total)}</Text>
-              <Text style={{ color: '#fff' }}>{deudores.length} cliente(s) con deuda</Text>
+              <Text style={{ color: '#fff' }}>{plural(deudores.length, 'cliente')} con deuda</Text>
             </View>
           ) : undefined
         }

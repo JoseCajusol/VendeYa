@@ -1,16 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Boton, Campo, EstadoVacio, Tarjeta } from '@/components/ui';
 import { METODOS } from '@/constants/pagos';
 import { colors, radius, spacing } from '@/constants/theme';
-import { api, mensajeError } from '@/services/api';
+import { api, ApiError, mensajeError } from '@/services/api';
 import { notificarStockBajo } from '@/services/notificaciones';
 import { totalCarrito, useAppStore } from '@/store/useAppStore';
 import type { Cliente, MetodoPago, TipoDocumento } from '@/types';
-import { aNumero, moneda, nombreCliente } from '@/utils/format';
+import { aNumero, moneda, nombreCliente, plural } from '@/utils/format';
 
 const BILLETES = [10, 20, 50, 100, 200];
 
@@ -29,6 +29,17 @@ export default function CobrarScreen() {
   const [consultando, setConsultando] = useState(false);
   /** Si Factiliza no responde o no está configurado, se pide el nombre a mano. */
   const [nombreManual, setNombreManual] = useState<string | null>(null);
+  /** Para cobrar hay que tener la caja abierta (null = todavía no se sabe o no hay conexión). */
+  const [cajaAbierta, setCajaAbierta] = useState<boolean | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      api
+        .miCaja()
+        .then((c) => setCajaAbierta(c !== null))
+        .catch(() => setCajaAbierta(null));
+    }, []),
+  );
 
   const total = totalCarrito(carrito);
   const montoRecibido = recibido.trim() === '' ? total : aNumero(recibido);
@@ -143,6 +154,14 @@ export default function CobrarScreen() {
         }
       }
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && /caja/i.test(e.message)) {
+        setCajaAbierta(false);
+        Alert.alert('Caja cerrada', e.message, [
+          { text: 'Ahora no', style: 'cancel' },
+          { text: 'Abrir caja', onPress: () => router.push('/caja') },
+        ]);
+        return;
+      }
       Alert.alert('No se pudo registrar la venta', mensajeError(e));
       datosCambiaron();
     } finally {
@@ -162,11 +181,21 @@ export default function CobrarScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
+        {cajaAbierta === false && (
+          <Pressable onPress={() => router.push('/caja')} style={styles.avisoCaja} accessibilityRole="button">
+            <Ionicons name="lock-closed" size={22} color={colors.danger} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.danger, fontWeight: '800' }}>Tu caja está cerrada</Text>
+              <Text style={{ color: colors.text, fontSize: 13 }}>Ábrela para poder registrar esta venta.</Text>
+            </View>
+            <Text style={{ color: colors.primary, fontWeight: '800' }}>Abrir caja</Text>
+          </Pressable>
+        )}
         <Tarjeta estilo={{ alignItems: 'center' }}>
           <Text style={{ color: colors.textMuted }}>Total a cobrar</Text>
           <Text style={styles.total}>{moneda(total)}</Text>
           <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-            {carrito.reduce((t, i) => t + i.cantidad, 0)} unidades · {carrito.length} productos
+            {plural(carrito.reduce((t, i) => t + i.cantidad, 0), 'unidad', 'unidades')} · {plural(carrito.length, 'producto')}
           </Text>
         </Tarjeta>
 
@@ -240,9 +269,11 @@ export default function CobrarScreen() {
                     value={nombreManual}
                     onChangeText={setNombreManual}
                     autoCapitalize="words"
-                    placeholder="Ej: María López Díaz"
+                    placeholder={tipoDocumento === 'DNI' ? 'Ej: María López Díaz' : 'Ej: Distribuidora San Juan S.A.C.'}
                   />
                   <Boton titulo="Guardar cliente" icono="person-add-outline" variante="secundario" cargando={consultando} onPress={guardarManual} />
+                  {/* Si la consulta falló por la red o el servidor, se puede reintentar sin borrar el número */}
+                  <Boton titulo={`Volver a buscar ${tipoDocumento}`} icono="refresh" variante="fantasma" compacto deshabilitado={consultando} onPress={consultarCliente} />
                 </>
               )}
             </>
@@ -341,6 +372,16 @@ export default function CobrarScreen() {
 }
 
 const styles = StyleSheet.create({
+  avisoCaja: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
   total: { fontSize: 40, fontWeight: '900', color: colors.text, marginVertical: 4 },
   subtitulo: { fontSize: 15, fontWeight: '800', color: colors.text, marginBottom: spacing.sm },
   metodos: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

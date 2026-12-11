@@ -9,7 +9,8 @@ import { colors, spacing } from '@/constants/theme';
 import { api } from '@/services/api';
 import { estadoPermiso, MENSAJE_PERMISO, type EstadoPermiso } from '@/services/notificaciones';
 import { useSesion } from '@/store/useSesion';
-import { moneda } from '@/utils/format';
+import type { Caja } from '@/types';
+import { hora, moneda, plural } from '@/utils/format';
 
 export default function MasScreen() {
   const usuario = useSesion((s) => s.sesion?.usuario);
@@ -17,6 +18,8 @@ export default function MasScreen() {
   const esAdmin = usuario?.rol === 'ADMIN';
   const [permiso, setPermiso] = useState<EstadoPermiso | null>(null);
   const [deuda, setDeuda] = useState<{ clientes: number; total: number } | null>(null);
+  // undefined = no se pudo consultar; null = caja cerrada
+  const [caja, setCaja] = useState<Caja | null | undefined>(undefined);
 
   useFocusEffect(
     useCallback(() => {
@@ -25,11 +28,20 @@ export default function MasScreen() {
         .deudores()
         .then((d) => setDeuda({ clientes: d.length, total: d.reduce((t, x) => t + x.deuda, 0) }))
         .catch(() => setDeuda(null));
+      api
+        .miCaja()
+        .then(setCaja)
+        .catch(() => setCaja(undefined));
     }, []),
   );
 
   const salir = () =>
-    Alert.alert('Cerrar sesión', '¿Seguro que quieres salir? El carrito actual se vaciará.', [
+    Alert.alert(
+      'Cerrar sesión',
+      caja
+        ? 'Tu caja sigue ABIERTA. Puedes salir y continuar luego con la misma caja, o cerrarla primero en Más > Caja.\n\n¿Salir de todos modos?'
+        : '¿Seguro que quieres salir? El carrito actual se vaciará.',
+      [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Cerrar sesión', style: 'destructive', onPress: () => cerrarSesion() },
     ]);
@@ -55,9 +67,31 @@ export default function MasScreen() {
 
       <Seccion titulo="Negocio" />
       <FilaMenu
+        icono={caja ? 'lock-open-outline' : 'lock-closed-outline'}
+        titulo="Caja"
+        detalle={
+          caja
+            ? `Abierta desde las ${hora(caja.abierta_en)} · efectivo ${moneda(caja.resumen?.efectivo.esperado ?? 0)}`
+            : caja === null
+              ? 'Ábrela para empezar a vender'
+              : 'Apertura, ingresos, egresos y cierre'
+        }
+        color={caja ? colors.success : caja === null ? colors.danger : colors.primary}
+        derecha={
+          caja !== undefined ? (
+            <Insignia
+              texto={caja ? 'Abierta' : 'Cerrada'}
+              color={caja ? colors.success : colors.danger}
+              fondo={caja ? colors.successSoft : colors.dangerSoft}
+            />
+          ) : undefined
+        }
+        onPress={() => router.push('/caja')}
+      />
+      <FilaMenu
         icono="people-outline"
         titulo="Fiados por cobrar"
-        detalle={deuda ? (deuda.clientes ? `${deuda.clientes} cliente(s) deben ${moneda(deuda.total)}` : 'Nadie te debe') : 'Clientes con deuda y abonos'}
+        detalle={deuda ? (deuda.clientes ? `${plural(deuda.clientes, 'cliente')} ${deuda.clientes === 1 ? 'debe' : 'deben'} ${moneda(deuda.total)}` : 'Nadie te debe') : 'Clientes con deuda y abonos'}
         color={colors.warning}
         onPress={() => router.push('/fiado')}
       />

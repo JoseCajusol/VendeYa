@@ -68,6 +68,9 @@ export default function RootLayout() {
           <Stack.Screen name="fiado/[clienteId]" options={{ title: 'Deuda del cliente' }} />
           <Stack.Screen name="proveedores" options={{ title: 'Proveedores' }} />
           <Stack.Screen name="cuenta" options={{ title: 'Mi cuenta' }} />
+          <Stack.Screen name="caja/index" options={{ title: 'Mi caja' }} />
+          <Stack.Screen name="caja/historial" options={{ title: 'Historial de cajas' }} />
+          <Stack.Screen name="caja/[id]" options={{ title: 'Caja' }} />
 
           {/* Pantallas solo para el administrador */}
           <Stack.Protected guard={esAdmin}>

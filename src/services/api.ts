@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import type {
+  Caja,
   Categoria,
   Cliente,
   Configuracion,
@@ -19,6 +20,7 @@ import type {
   Rol,
   Sesion,
   TipoDocumento,
+  TipoMovimientoCaja,
   Usuario,
   Venta,
   VentaPendiente,
@@ -230,6 +232,18 @@ export const api = {
       method: 'POST',
       body: { venta_id, monto, metodo_pago },
     }),
+
+  // Caja: cada usuario abre y cierra la suya; el ADMIN ve y puede cerrar todas
+  miCaja: () => request<Caja | null>('caja.php'),
+  caja: (id: number) => request<Caja>('caja.php', { query: { id } }),
+  historialCajas: () => request<Caja[]>('caja.php', { query: { historial: 1 } }),
+  abrirCaja: (monto_apertura: number, nota?: string) =>
+    request<Caja>('caja.php', { method: 'POST', query: { accion: 'abrir' }, body: { monto_apertura, nota } }),
+  movimientoCaja: (tipo: TipoMovimientoCaja, monto: number, motivo: string) =>
+    request<Caja>('caja.php', { method: 'POST', query: { accion: 'movimiento' }, body: { tipo, monto, motivo } }),
+  /** Sin id cierra la caja propia; con id (solo ADMIN) la de otro usuario. */
+  cerrarCaja: (efectivo_contado: number, nota?: string, id?: number) =>
+    request<Caja>('caja.php', { method: 'POST', query: { accion: 'cerrar', id }, body: { efectivo_contado, nota } }),
 
   // Reportes (solo ADMIN)
   reporteVentas: (periodo: Periodo, fecha: string) =>

@@ -4,8 +4,8 @@ import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
 import { infoMetodo } from '@/constants/pagos';
-import type { Configuracion, ReporteInventario, ReporteVentas, Venta } from '@/types';
-import { fechaCorta, fechaHora, moneda } from '@/utils/format';
+import type { Caja, Configuracion, ReporteInventario, ReporteVentas, Venta } from '@/types';
+import { fechaCorta, fechaHora, hora, moneda } from '@/utils/format';
 
 const esc = (s: string | number | null | undefined) =>
   String(s ?? '')
@@ -151,4 +151,58 @@ export function compartirReporteInventario(r: ReporteInventario, config: Configu
     <h2>Productos</h2>
     <table><tr><th>Producto</th><th class="r">Stock</th><th class="r">Entradas</th><th class="r">Vendidos</th><th class="r">Salidas</th><th class="r">Valor costo</th></tr>${filas}</table>`;
   return compartirHtml(html, 'Reporte de inventario');
+}
+
+/** Cierre (o resumen parcial) de una caja: cuadre de efectivo, ventas por método, abonos y movimientos. */
+export function compartirCierreCaja(caja: Caja, config: Configuracion | null) {
+  const r = caja.resumen;
+  if (!r) throw new Error('La caja no tiene resumen.');
+  const e = r.efectivo;
+  const cerrada = caja.estado === 'CERRADA';
+  const fila = (texto: string, valor: string, clase = '') => `<tr><td class="${clase}">${esc(texto)}</td><td class="r ${clase}">${valor}</td></tr>`;
+  const dif = caja.diferencia ?? 0;
+  const textoDif = Math.abs(dif) < 0.005 ? 'Cuadra exacto' : dif < 0 ? `Faltan ${moneda(-dif)}` : `Sobran ${moneda(dif)}`;
+  const metodos = r.por_metodo
+    .filter((m) => m.ventas > 0)
+    .map((m) => `<tr><td>${esc(infoMetodo(m.metodo).titulo)}</td><td class="r">${m.ventas}</td><td class="r">${moneda(m.total)}</td></tr>`)
+    .join('');
+  const abonos = r.abonos
+    .filter((a) => a.cantidad > 0)
+    .map((a) => `<tr><td>${esc(infoMetodo(a.metodo).titulo)}</td><td class="r">${a.cantidad}</td><td class="r">${moneda(a.total)}</td></tr>`)
+    .join('');
+  const movimientos = (caja.movimientos ?? [])
+    .map((m) => `<tr><td>${hora(m.fecha)}</td><td>${m.tipo === 'INGRESO' ? 'Ingreso' : 'Egreso'}</td><td>${esc(m.motivo)}</td><td class="r">${moneda(m.monto)}</td></tr>`)
+    .join('');
+  const html = `
+    ${cabecera(
+      config,
+      cerrada ? `Cierre de caja #${caja.id}` : `Resumen parcial de caja #${caja.id} (abierta)`,
+      `${caja.usuario} · Apertura ${fechaHora(caja.abierta_en)}${caja.cerrada_en ? ` · Cierre ${fechaHora(caja.cerrada_en)}` : ''}${
+        caja.cerrada_por_nombre && caja.cerrada_por_nombre !== caja.usuario ? ` (cerró ${caja.cerrada_por_nombre})` : ''
+      }`,
+    )}
+    <div class="kpis" style="margin-top:12px">
+      <div class="kpi">Ventas<b>${moneda(r.ventas.total)}</b>${r.ventas.cantidad} venta(s)</div>
+      <div class="kpi">Total cobrado<b>${moneda(r.total_cobrado)}</b>sin lo fiado</div>
+      <div class="kpi">Efectivo esperado<b>${moneda(e.esperado)}</b></div>
+      ${cerrada ? `<div class="kpi">Efectivo contado<b>${moneda(caja.efectivo_contado ?? 0)}</b><span class="${dif < -0.005 ? 'agotado' : dif > 0.005 ? 'bajo' : ''}">${textoDif}</span></div>` : ''}
+    </div>
+    <h2>Cuadre de efectivo</h2>
+    <table>
+      ${fila('Apertura', moneda(e.apertura))}
+      ${fila('+ Ventas en efectivo', moneda(e.ventas))}
+      ${fila('+ Abonos de fiado en efectivo', moneda(e.abonos))}
+      ${fila('+ Ingresos de efectivo', moneda(e.ingresos))}
+      ${fila('− Egresos de efectivo', moneda(e.egresos))}
+      ${fila('Debería haber', moneda(e.esperado), 'total')}
+      ${cerrada ? fila('Contado', moneda(caja.efectivo_contado ?? 0), 'total') + fila('Diferencia', textoDif, 'total') : ''}
+    </table>
+    <h2>Ventas por método de pago</h2>
+    ${metodos ? `<table><tr><th>Método</th><th class="r">Ventas</th><th class="r">Total</th></tr>${metodos}</table>` : '<p class="muted">Sin ventas.</p>'}
+    ${r.anuladas.cantidad ? `<p class="muted">${r.anuladas.cantidad} venta(s) anulada(s) por ${moneda(r.anuladas.total)} no se cuentan.</p>` : ''}
+    ${abonos ? `<h2>Abonos de fiado cobrados</h2><table><tr><th>Método</th><th class="r">Abonos</th><th class="r">Total</th></tr>${abonos}</table>` : ''}
+    ${movimientos ? `<h2>Ingresos y egresos de efectivo</h2><table><tr><th>Hora</th><th>Tipo</th><th>Motivo</th><th class="r">Monto</th></tr>${movimientos}</table>` : ''}
+    ${caja.nota_apertura || caja.nota_cierre ? `<h2>Notas</h2>${caja.nota_apertura ? `<p>Apertura: ${esc(caja.nota_apertura)}</p>` : ''}${caja.nota_cierre ? `<p>Cierre: ${esc(caja.nota_cierre)}</p>` : ''}` : ''}
+    ${cerrada ? '<p style="margin-top:48px">_______________________<br>Firma del cajero</p>' : ''}`;
+  return compartirHtml(html, cerrada ? `Cierre de caja ${caja.id}` : `Caja ${caja.id} parcial`);
 }

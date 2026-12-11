@@ -6,7 +6,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, 
 import { Boton, Campo, Chip, EstadoVacio, Tarjeta } from '@/components/ui';
 import { METODOS } from '@/constants/pagos';
 import { colors, radius, spacing } from '@/constants/theme';
-import { api, mensajeError } from '@/services/api';
+import { api, ApiError, mensajeError } from '@/services/api';
 import type { MetodoAbono, VentaPendiente } from '@/types';
 import { aNumero, fechaCorta, moneda } from '@/utils/format';
 
@@ -68,6 +68,13 @@ export default function DeudaClienteScreen() {
       );
       await cargar();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && /caja/i.test(e.message)) {
+        Alert.alert('Caja cerrada', e.message, [
+          { text: 'Ahora no', style: 'cancel' },
+          { text: 'Abrir caja', onPress: () => router.push('/caja') },
+        ]);
+        return;
+      }
       Alert.alert('No se pudo registrar el abono', mensajeError(e));
     } finally {
       setGuardando(false);

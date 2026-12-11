@@ -249,3 +249,53 @@ export interface ReporteInventario {
   stock_bajo: ProductoReporte[];
   productos: ProductoReporte[];
 }
+
+// ---------------------------------------------------------------------
+// Caja (apertura, movimientos de efectivo y cierre)
+// ---------------------------------------------------------------------
+export type EstadoCaja = 'ABIERTA' | 'CERRADA';
+export type TipoMovimientoCaja = 'INGRESO' | 'EGRESO';
+
+export interface MovimientoCaja {
+  id: number;
+  tipo: TipoMovimientoCaja;
+  monto: number;
+  motivo: string;
+  fecha: string;
+  usuario: string | null;
+}
+
+export interface ResumenCaja {
+  ventas: { cantidad: number; total: number };
+  por_metodo: { metodo: MetodoPago; ventas: number; total: number }[];
+  anuladas: { cantidad: number; total: number };
+  abonos: { metodo: MetodoAbono; cantidad: number; total: number }[];
+  abonos_total: number;
+  ingresos: number;
+  egresos: number;
+  /** Dinero que realmente entró: ventas que no son fiado + abonos de fiado. */
+  total_cobrado: number;
+  efectivo: { apertura: number; ventas: number; abonos: number; ingresos: number; egresos: number; esperado: number };
+}
+
+export interface Caja {
+  id: number;
+  usuario_id: number;
+  usuario: string;
+  estado: EstadoCaja;
+  abierta_en: string;
+  monto_apertura: number;
+  nota_apertura: string | null;
+  cerrada_en: string | null;
+  cerrada_por_nombre: string | null;
+  efectivo_esperado: number | null;
+  efectivo_contado: number | null;
+  /** contado - esperado: negativo = falta dinero, positivo = sobra. */
+  diferencia: number | null;
+  nota_cierre: string | null;
+  /** Solo en el detalle. */
+  resumen?: ResumenCaja;
+  movimientos?: MovimientoCaja[];
+  /** Solo en el historial. */
+  total_ventas?: number;
+}
