@@ -242,3 +242,23 @@ function requerirAdmin(): array
 {
     return requerirUsuario(['ADMIN']);
 }
+
+// =====================================================================
+//  Caja
+// =====================================================================
+
+/**
+ * Id de la caja ABIERTA del usuario, bloqueada hasta el final de la transacción
+ * (así nadie la cierra mientras se registra una venta o un abono en ella).
+ * Se llama dentro de una transacción. 409 si el usuario no abrió su caja.
+ */
+function requerirCajaAbierta(PDO $pdo, array $usuario): int
+{
+    $st = $pdo->prepare("SELECT id FROM cajas WHERE usuario_id = ? AND estado = 'ABIERTA' FOR UPDATE");
+    $st->execute([$usuario['id']]);
+    $id = $st->fetchColumn();
+    if ($id === false) {
+        throw new ApiError('Abre tu caja antes de cobrar: Más > Caja > Abrir caja.', 409);
+    }
+    return (int) $id;
+}

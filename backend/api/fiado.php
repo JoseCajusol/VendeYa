@@ -5,6 +5,7 @@
  *   GET  ?cliente_id=4       Ventas al fiado con saldo pendiente de ese cliente                    [ADMIN, CAJERO]
  *   POST                     Registrar abono { venta_id, monto, metodo_pago }                      [ADMIN, CAJERO]
  *        Si el monto supera el saldo, se rechaza (no se guardan saldos negativos).
+ *        Exige que el usuario tenga su caja abierta (409 si no): el abono queda en esa caja.
  */
 require __DIR__ . '/_bootstrap.php';
 
@@ -57,6 +58,7 @@ switch (metodo()) {
         $pdo = db();
         $pdo->beginTransaction();
         try {
+            $cajaId = requerirCajaAbierta($pdo, $usuario);
             $st = $pdo->prepare('SELECT * FROM ventas WHERE id = ? FOR UPDATE');
             $st->execute([$ventaId]);
             $venta = $st->fetch();
@@ -73,8 +75,8 @@ switch (metodo()) {
             if ($monto > $saldo + 0.001) {
                 throw new ApiError(sprintf('El abono (S/ %.2f) es mayor que la deuda pendiente (S/ %.2f).', $monto, $saldo));
             }
-            $pdo->prepare('INSERT INTO pagos_fiado (venta_id, monto, metodo_pago, usuario_id, fecha) VALUES (?, ?, ?, ?, ?)')
-                ->execute([$ventaId, $monto, $metodo, $usuario['id'], ahora()]);
+            $pdo->prepare('INSERT INTO pagos_fiado (venta_id, monto, metodo_pago, usuario_id, caja_id, fecha) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$ventaId, $monto, $metodo, $usuario['id'], $cajaId, ahora()]);
             $nuevo = max(0, round($saldo - $monto, 2));
             $pdo->prepare('UPDATE ventas SET saldo_pendiente = ? WHERE id = ?')->execute([$nuevo, $ventaId]);
             $pdo->commit();

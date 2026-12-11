@@ -7,6 +7,7 @@
  *        { items: [{ producto_id, cantidad }], metodo_pago: EFECTIVO|YAPE|PLIN|TARJETA|FIADO,
  *          monto_recibido?, operacion?, cliente_id?, observacion? }
  *        - FIADO exige cliente_id: el total queda como saldo pendiente.
+ *        - Exige que el usuario tenga su caja abierta (409 si no): la venta queda en esa caja.
  *   POST ?id=7&accion=anular    Anular venta y devolver el stock { motivo }                    [ADMIN]
  */
 require __DIR__ . '/_bootstrap.php';
@@ -149,6 +150,7 @@ function registrarVenta(array $usuario): never
     $pdo = db();
     $pdo->beginTransaction();
     try {
+        $cajaId = requerirCajaAbierta($pdo, $usuario);
         $fecha = ahora();
         $total = 0.0;
         $lineas = [];
@@ -181,9 +183,9 @@ function registrarVenta(array $usuario): never
         $saldo = $metodo === 'FIADO' ? $total : 0.0;
 
         $pdo->prepare('INSERT INTO ventas (fecha, total, metodo_pago, monto_recibido, vuelto, operacion, saldo_pendiente,
-                observacion, cliente_id, usuario_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                observacion, cliente_id, usuario_id, caja_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([$fecha, $total, $metodo, $recibido, $vuelto, $operacion, $saldo,
-                texto($d, 'observacion', false, 255), $clienteId, $usuario['id']]);
+                texto($d, 'observacion', false, 255), $clienteId, $usuario['id'], $cajaId]);
         $ventaId = (int) $pdo->lastInsertId();
         $codigo = 'V-' . str_pad((string) $ventaId, 6, '0', STR_PAD_LEFT);
         $pdo->prepare('UPDATE ventas SET codigo = ? WHERE id = ?')->execute([$codigo, $ventaId]);

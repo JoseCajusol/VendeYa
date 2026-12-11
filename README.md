@@ -14,6 +14,7 @@ App móvil Android (React Native + Expo + TypeScript) para que pequeños y media
 | **Inventario** | Valor del inventario, stock bajo, filtro **Por vencer**, entradas con proveedor y lote, salidas/ajustes (admin) y kardex con usuario y proveedor |
 | **Ventas** | Historial filtrable por fecha y método, vendedor y cliente, ticket en PDF, abonos y anulación con motivo (admin, devuelve el stock) |
 | **Fiados** | Clientes que deben, total por cobrar y registro de abonos parciales |
+| **Caja** | Apertura con efectivo inicial, ingresos y egresos de efectivo, cierre con arqueo (esperado vs. contado, sobrante o faltante), resumen por método de pago, historial y PDF. Sin caja abierta no se puede cobrar ni registrar abonos |
 | **Proveedores / Usuarios** | Registro de proveedores (con llamada directa) y gestión de cuentas de cajeros y administradores |
 | **Notificaciones** | Avisos de stock bajo tras una venta y de vencimientos a las 8:00 a. m.; funcionan con la app cerrada y, si se niega el permiso, la app avisa dentro de la pantalla |
 | **Reportes** (admin) | Ventas e inventario **diario, semanal, mensual y anual**, ganancia y margen, fiado pendiente, gráfico y PDF |
@@ -31,7 +32,7 @@ backend/            API REST en PHP para XAMPP (Apache + MySQL)
 database/
   vendeya_db.sql    crea la base de datos vendeya_db
   datos_prueba.sql  (opcional) productos de ejemplo
-  migraciones/      cambios para bases ya creadas (004 = usuarios, proveedores, vencimientos, fiado)
+  migraciones/      cambios para bases ya creadas (004 = usuarios, proveedores, vencimientos, fiado; 005 = caja)
 src/
   app/              pantallas (Expo Router)
   components/       componentes reutilizables
@@ -45,7 +46,7 @@ src/
 ### 1. Base de datos (XAMPP)
 1. Enciende **Apache** y **MySQL** en el panel de XAMPP.
 2. En phpMyAdmin → **Importar** → `database/vendeya_db.sql`. Opcional: importa también `database/datos_prueba.sql`.
-3. Luego, con la base `vendeya_db` seleccionada, importa `database/migraciones/004_usuarios_proveedores_fiado.sql` (se puede ejecutar más de una vez sin dañar datos).
+3. Luego, con la base `vendeya_db` seleccionada, importa, en orden, `database/migraciones/004_usuarios_proveedores_fiado.sql` y `database/migraciones/005_caja.sql` (se pueden ejecutar más de una vez sin dañar datos).
 4. Si tu usuario `root` tiene contraseña, escríbela en `backend/config/database.php`.
 
 ### 2. Backend en Apache
